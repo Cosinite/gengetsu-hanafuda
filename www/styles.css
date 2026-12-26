@@ -3486,4 +3486,25 @@ html, body {
     bottom: max(12px, env(safe-area-inset-bottom));
     max-width: none;
   }
+
+  /* Optional 4+4 two-row enlarged hand cards in portrait mode */
+  body[data-hand-layout="grid44"] {
+    --card-w: clamp(38px, min(17vw, 5.5dvh), 62px);
+    --card-h: calc(var(--card-w) * 1.636);
+    --hand-card-w: clamp(48px, min(19vw, 6.4dvh), 74px);
+    --hand-card-h: calc(var(--hand-card-w) * 1.636);
+  }
+
+  body[data-hand-layout="grid44"] .player-hand {
+    display: grid;
+    grid-template-columns: repeat(4, var(--hand-card-w));
+    gap: 5px 8px;
+    justify-content: center;
+    min-height: calc(var(--hand-card-h) * 2 + 10px);
+  }
+
+  body[data-hand-layout="grid44"] .field-area {
+    gap: 4px 5px;
+    padding: 5px 6px;
+  }
 }
