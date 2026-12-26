@@ -1,0 +1,10 @@
+{
+  "appId": "com.cosinite.gengetsuhanafuda",
+  "appName": "弦月花札",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0f1d16"
+  }
+}
