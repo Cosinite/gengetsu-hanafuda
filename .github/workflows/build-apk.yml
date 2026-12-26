@@ -43,11 +43,49 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Lock landscape orientation for tabletop gameplay
+      - name: Configure phone=portrait / tablet=landscape orientation & crescent app icons
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "screenOrientation" "$MANIFEST"; then
-            sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' "$MANIFEST"
+          # 1. Copy custom crescent-moon launcher icons into Android res/
+          if [ -d "android-icons" ]; then
+            for dir in android-icons/mipmap-*; do
+              base=$(basename "$dir")
+              mkdir -p "android/app/src/main/res/$base"
+              cp -f "$dir/"*.png "android/app/src/main/res/$base/"
+            done
+          fi
+          # Set adaptive icon background color to lacquer dark (#181512)
+          BG_XML="android/app/src/main/res/values/ic_launcher_background.xml"
+          cat > "$BG_XML" << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#181512</color>
+          </resources>
+          EOF
+
+          # 2. Patch MainActivity.java: Phone (<600dp) -> Portrait, Tablet/Pad (>=600dp) -> Sensor Landscape
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_ACT" ]; then
+            PKG=$(grep -m1 '^package ' "$MAIN_ACT")
+            cat > "$MAIN_ACT" << EOF
+          $PKG
+
+          import android.content.pm.ActivityInfo;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  int sw = getResources().getConfiguration().smallestScreenWidthDp;
+                  if (sw >= 600) {
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                  } else {
+                      setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                  }
+              }
+          }
+          EOF
           fi
 
       - name: Build Android APK (Debug-signed, directly installable)
