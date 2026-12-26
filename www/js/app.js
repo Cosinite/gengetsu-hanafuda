@@ -3093,7 +3093,7 @@
 
       startHostPolling();
     } catch (err) {
-      alert('无法创建房间（请确保通过本地桌面程序启动）：' + err.message);
+      alert('当前环境无法作为房主创建房间（Android 客户端请切到「加入房间」输入 PC 房主地址联机；PC 端请使用桌面程序启动）。');
     }
   }
 
@@ -4172,6 +4172,21 @@
       syncCustomBackUI();
     });
   }
+
+  // Touch device: tap captured pile to toggle expand/collapse (since touch has no :hover)
+  document.addEventListener('click', function (e) {
+    const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+    if (!isTouch) return;
+    const grp = e.target && e.target.closest ? e.target.closest('.cap-group') : null;
+    const expanded = document.querySelectorAll('.cap-group.touch-expanded');
+    if (grp) {
+      const wasExpanded = grp.classList.contains('touch-expanded');
+      expanded.forEach(function (el) { el.classList.remove('touch-expanded'); });
+      if (!wasExpanded) grp.classList.add('touch-expanded');
+    } else if (expanded.length > 0) {
+      expanded.forEach(function (el) { el.classList.remove('touch-expanded'); });
+    }
+  });
 
   // Global subtle UI click sound for buttons (menus, tabs, settings, dialogs)
   document.addEventListener('click', function (e) {
