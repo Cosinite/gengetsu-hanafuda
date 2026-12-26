@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>弦月花札 · Hanafuda</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-theme="felt">
+  <!-- Clean Landing / Mode Selection Screen -->
+  <div id="menu-screen" class="overlay-screen">
+    <div class="menu-panel">
+      <div class="menu-crest">
+        <span class="crest-kanji">弦月花札</span>
+        <span class="crest-sub">GENGETSU HANAFUDA · v1.0</span>
+      </div>
+
+      <div class="mode-selector" role="radiogroup" aria-label="游戏模式">
+        <button class="mode-card selected" data-mode="koikoi" type="button">
+          <div class="mode-title-row">
+            <span class="mode-jp">こいこい</span>
+            <span class="mode-tag">2人</span>
+          </div>
+          <div class="mode-cn">来来</div>
+          <p class="mode-desc">经典双人对弈，凑成役种后抉择「继续」或「结算」，支持单人与双人联机。</p>
+        </button>
+
+        <button class="mode-card" data-mode="hanaawase" type="button">
+          <div class="mode-title-row">
+            <span class="mode-jp">花合わせ</span>
+            <span class="mode-tag">3人</span>
+          </div>
+          <div class="mode-cn">花合</div>
+          <p class="mode-desc">传统三人牌局，依牌面点数（基准88点）与出来役零和结算，支持单人与联机。</p>
+        </button>
+      </div>
+
+      <div class="other-modes-section">
+        <button id="btn-other-modes-toggle" class="other-modes-toggle" type="button" aria-expanded="false">
+          <span id="other-modes-toggle-label">其他规则（虫花札 · 六百间）</span>
+          <span class="other-modes-arrow">▾</span>
+        </button>
+        <div id="other-modes-panel" class="other-modes-panel hidden" role="radiogroup" aria-label="其他规则">
+          <button class="mode-card mode-card-compact" data-mode="mushi" type="button">
+            <div class="mode-title-row">
+              <span class="mode-jp">むし</span>
+              <span class="mode-tag">2人 · 40张</span>
+            </div>
+            <div class="mode-cn">虫花札</div>
+            <p class="mode-desc">去6·7月共40张，柳雷鼓为万能「鬼札」，基准115点与出来役决胜。</p>
+          </button>
+
+          <button class="mode-card mode-card-compact" data-mode="roppyakken" type="button">
+            <div class="mode-title-row">
+              <span class="mode-jp">六百間</span>
+              <span class="mode-tag">2人 · 600分</span>
+            </div>
+            <div class="mode-cn">六百间</div>
+            <p class="mode-desc">梅上莺50点、柳光万能「ガジ」，四光/七短一击必杀，先达600点胜。</p>
+          </button>
+        </div>
+      </div>
+
+      <div class="menu-options-grid">
+        <div class="option-group">
+          <span class="option-label">局数</span>
+          <div class="segmented" id="rounds-selector">
+            <button type="button" data-rounds="3">三局</button>
+            <button type="button" data-rounds="6" class="selected">六局</button>
+            <button type="button" data-rounds="12">十二月</button>
+          </div>
+        </div>
+
+        <div class="option-group">
+          <span class="option-label">记分</span>
+          <div class="segmented" id="scoring-selector">
+            <button type="button" data-scoring="accumulate" class="selected">积分累加</button>
+            <button type="button" data-scoring="chips">筹码对赌</button>
+          </div>
+        </div>
+      </div>
+
+      <p id="scoring-hint" class="scoring-hint">积分累加：从 0 起步，胜者累加得分，打完规定局数决胜负。</p>
+
+      <div class="menu-actions">
+        <button id="btn-start-game" class="btn-primary" type="button">单人开局</button>
+        <button id="btn-open-online" class="btn-secondary" type="button">联机对战</button>
+        <button id="btn-open-settings" class="btn-ghost" type="button">设定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Tabletop -->
+  <div id="game-table" class="game-table hidden" data-mode="koikoi">
+    <header class="top-bar">
+      <div class="top-left">
+        <span id="hud-mode-name" class="hud-title">来来</span>
+        <span class="hud-divider">·</span>
+        <span id="hud-round-label" class="hud-meta">第 1 月 / 6</span>
+        <span class="hud-divider">·</span>
+        <span id="hud-scoring-label" class="hud-meta">积分累加</span>
+        <span id="hud-online-tag" class="online-pill hidden">联机</span>
+      </div>
+
+      <div class="top-center">
+        <div id="turn-banner" class="turn-banner"></div>
+      </div>
+
+      <div class="top-right">
+        <div class="quick-chat-wrap">
+          <button id="btn-quick-chat" class="icon-btn top-text-btn hidden" type="button" title="发送联机快捷短语" aria-label="快捷语">快捷语</button>
+          <div id="quick-chat-menu" class="quick-chat-menu hidden">
+            <button type="button" data-phrase="好牌！">好牌！</button>
+            <button type="button" data-phrase="手下留情">手下留情</button>
+            <button type="button" data-phrase="敢跟吗？">敢跟吗？</button>
+            <button type="button" data-phrase="こいこい！">こいこい！</button>
+            <button type="button" data-phrase="这把稳了">这把稳了</button>
+            <button type="button" data-phrase="险胜！">险胜！</button>
+            <button type="button" data-phrase="承让承让">承让承让</button>
+            <button type="button" data-phrase="再来一局！">再来一局！</button>
+          </div>
+        </div>
+        <button id="btn-in-game-settings" class="icon-btn top-text-btn" type="button" title="设定（桌面 / 提示 / 音效 / 牌谱）" aria-label="设定">设定</button>
+        <button id="btn-menu" class="icon-btn top-text-btn" type="button" title="返回主菜单" aria-label="退出">退出</button>
+      </div>
+    </header>
+
+    <!-- Opponents Zone -->
+    <section class="opponents-zone" id="opponents-zone">
+      <div class="seat opponent-seat" id="seat-1">
+        <div class="seat-meta">
+          <div class="seat-identity">
+            <span class="oya-mark hidden" id="oya-1" title="亲（庄家先手）">亲</span>
+            <span class="seat-name" id="name-1">对手</span>
+            <span class="koikoi-badge hidden" id="koikoi-badge-1">来来</span>
+            <span class="chat-bubble hidden" id="chat-bubble-1"></span>
+          </div>
+          <span class="seat-score" id="score-1">0</span>
+        </div>
+        <div class="seat-cards-row">
+          <div class="hand-fan opponent-hand" id="hand-1"></div>
+          <div class="captured-area opponent-captured" id="captured-1"></div>
+        </div>
+      </div>
+
+      <div class="seat opponent-seat hidden" id="seat-2">
+        <div class="seat-meta">
+          <div class="seat-identity">
+            <span class="oya-mark hidden" id="oya-2" title="亲（庄家先手）">亲</span>
+            <span class="seat-name" id="name-2">西家</span>
+            <span class="koikoi-badge hidden" id="koikoi-badge-2">来来</span>
+            <span class="chat-bubble hidden" id="chat-bubble-2"></span>
+          </div>
+          <span class="seat-score" id="score-2">0</span>
+        </div>
+        <div class="seat-cards-row">
+          <div class="hand-fan opponent-hand" id="hand-2"></div>
+          <div class="captured-area opponent-captured" id="captured-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center Field & Deck Zone -->
+    <main class="center-zone">
+      <div class="deck-area">
+        <div class="deck-stack" id="deck-stack" title="山札">
+          <div class="deck-layer layer-3"></div>
+          <div class="deck-layer layer-2"></div>
+          <div class="deck-layer layer-1">
+            <img class="hf-card-img" data-card-img-id="back" src="assets/cards/red/back.svg" alt="山札" draggable="false" />
+          </div>
+          <span class="deck-count" id="deck-count">24</span>
+        </div>
+        <div id="drawn-preview-slot" class="drawn-preview-slot hidden"></div>
+      </div>
+
+      <div class="field-area" id="field-area" aria-label="场札"></div>
+    </main>
+
+    <!-- Player Zone (Always bottom perspective for local player) -->
+    <section class="player-zone" id="seat-0">
+      <div class="player-captured-strip">
+        <div class="seat-meta player-meta">
+          <div class="seat-identity">
+            <span class="oya-mark hidden" id="oya-0" title="亲（庄家先手）">亲</span>
+            <span class="seat-name" id="name-0">你</span>
+            <span class="koikoi-badge hidden" id="koikoi-badge-0">来来</span>
+            <span class="chat-bubble hidden" id="chat-bubble-0"></span>
+          </div>
+          <span class="seat-score" id="score-0">0</span>
+        </div>
+        <div class="captured-area player-captured" id="captured-0"></div>
+      </div>
+      <div class="hand-fan player-hand" id="hand-0" aria-label="手札"></div>
+    </section>
+
+    <div id="table-callout" class="table-callout hidden"></div>
+    <div id="anim-layer" class="anim-layer" aria-hidden="true"></div>
+    <div id="koikoi-peek-bar" class="koikoi-peek-bar hidden">
+      <span>正在查看场况（可悬停双方牌堆查看已取札）</span>
+      <button id="btn-koikoi-return" class="btn-primary btn-sm" type="button">返回成役抉择</button>
+    </div>
+  </div>
+
+  <!-- Oya-gime (抽牌定庄) Modal -->
+  <div id="oya-modal" class="modal-backdrop hidden">
+    <div class="modal-box oya-box">
+      <h2 class="modal-title">抽牌定庄（親決め）</h2>
+      <p id="oya-instruction" class="oya-instruction">请任选一张暗牌，月份越小者为庄家（亲）先手</p>
+      <div id="oya-deck-row" class="oya-deck-row"></div>
+      <div id="oya-results-row" class="oya-results-row hidden"></div>
+      <p id="oya-verdict" class="oya-verdict hidden"></p>
+      <div class="modal-footer">
+        <button id="btn-oya-confirm" class="btn-primary hidden" type="button">开始发牌</button>
+        <button id="btn-oya-redraw" class="btn-ghost hidden" type="button">同月同阶 · 重抽</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Online Multiplayer Lobby Modal (2P Koi-Koi & 3P Hana-Awase) -->
+  <div id="online-modal" class="modal-backdrop hidden">
+    <div class="modal-box online-box">
+      <div class="rules-header">
+        <h2 class="modal-title">联机对战</h2>
+        <button id="btn-close-online" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="rules-tabs">
+        <button class="online-tab active" data-otab="host" type="button">创建房间（房主）</button>
+        <button class="online-tab" data-otab="join" type="button">加入房间（客机）</button>
+      </div>
+
+      <!-- Host Tab -->
+      <div id="online-host-pane" class="online-pane">
+        <div id="host-setup-fields" class="host-setup-fields">
+          <div class="form-row">
+            <label>联机玩法</label>
+            <div class="segmented" id="online-mode-selector">
+              <button type="button" data-omode="koikoi" class="selected">来来 (2人)</button>
+              <button type="button" data-omode="hanaawase">花合 (3人)</button>
+              <button type="button" data-omode="mushi">虫花札 (2人)</button>
+              <button type="button" data-omode="roppyakken">六百间 (2人)</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>AI 补位</label>
+            <div class="segmented" id="online-aifill-selector">
+              <button type="button" data-aifill="on" class="selected">允许 AI 补位</button>
+              <button type="button" data-aifill="off">仅真人开局</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="input-host-name">你的昵称</label>
+            <input id="input-host-name" type="text" maxlength="12" value="房主" />
+          </div>
+          <p class="online-note">本局沿用当前「设定」中的规则选项与主菜单局数/记分方式（开局后局内规则不可更改）。</p>
+
+          <div class="modal-footer">
+            <button id="btn-create-room" class="btn-primary" type="button">创建联机房间</button>
+          </div>
+        </div>
+
+        <div id="host-room-info" class="room-info-card hidden">
+          <div class="room-code-row">
+            <div>
+              <span class="room-code-label">房间号</span>
+              <span id="host-room-mode-tag" class="mode-tag" style="margin-left: 8px;">来来 · 2人</span>
+            </div>
+            <strong id="host-room-code" class="room-code-value">----</strong>
+          </div>
+
+          <div id="host-roster" class="roster-list"></div>
+
+          <div class="link-box">
+            <span class="link-box-label">局域网直连链接（同一 Wi-Fi / 局域网）</span>
+            <div class="link-copy-row">
+              <input id="host-lan-url" type="text" readonly />
+              <button id="btn-copy-lan-url" class="btn-ghost btn-sm" type="button">复制</button>
+            </div>
+          </div>
+
+          <div class="tunnel-tip">
+            <strong>内网穿透联机方法：</strong>
+            用 TCP 隧道映射本机端口 <code id="host-port-code">18499</code>（SakuraFrp 请开启「自动 HTTPS」），将 <code>https://穿透域名:端口/?room=<span id="host-tunnel-room">----</span></code> 发给好友，浏览器打开即可加入。
+          </div>
+
+          <div id="host-wait-status" class="wait-status">等待好友加入房间…</div>
+          <p class="online-note" style="margin-top: 6px;">本局沿用当前「设定」选项规则。</p>
+
+          <div class="modal-footer">
+            <button id="btn-host-start-ai-fill" class="btn-primary hidden" type="button">补 1 名 AI 立即开局</button>
+            <button id="btn-cancel-room" class="btn-ghost" type="button">解散房间</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Join Tab -->
+      <div id="online-join-pane" class="online-pane hidden">
+        <div class="form-row">
+          <label for="input-guest-name">你的昵称</label>
+          <input id="input-guest-name" type="text" maxlength="12" value="客机" />
+        </div>
+        <div class="form-row">
+          <label for="input-server-url">房主地址（通过分享链接打开请留空）</label>
+          <input id="input-server-url" type="text" placeholder="例如 https://你的穿透域名:端口 或 http://192.168.1.10:18499" />
+        </div>
+        <div class="form-row">
+          <label for="input-room-code">4 位房间号</label>
+          <input id="input-room-code" type="text" maxlength="8" placeholder="请输入房间号" />
+        </div>
+        <p class="online-note">本局将沿用房主当前「设定」中的规则选项，桌面纹理、牌色与提示可自由修改。</p>
+        <p id="join-error-msg" class="error-msg hidden"></p>
+        <div class="modal-footer">
+          <button id="btn-join-room" class="btn-primary" type="button">加入房间</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Koi-Koi Decision Modal -->
+  <div id="koikoi-modal" class="modal-backdrop hidden">
+    <div class="modal-box koikoi-box">
+      <h2 class="modal-title">成役</h2>
+      <div id="koikoi-yaku-list" class="yaku-list"></div>
+      <div id="koikoi-total-row" class="yaku-total-row"></div>
+      <div class="koikoi-actions">
+        <button id="btn-call-koikoi" class="btn-koikoi" type="button">
+          <span class="btn-main-text">こいこい</span>
+          <span class="btn-sub-text">继续博弈</span>
+        </button>
+        <button id="btn-call-shobu" class="btn-shobu" type="button">
+          <span class="btn-main-text">勝負</span>
+          <span class="btn-sub-text">立即结算</span>
+        </button>
+      </div>
+      <div class="koikoi-peek-row">
+        <button id="btn-koikoi-peek" class="btn-ghost btn-sm" type="button">查看场况</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Round / Match Settlement Modal -->
+  <div id="settlement-modal" class="modal-backdrop hidden">
+    <div class="modal-box settlement-box">
+      <div class="settlement-header">
+        <h2 id="settlement-title" class="modal-title">本局结算</h2>
+        <span id="settlement-subtitle" class="settlement-subtitle"></span>
+      </div>
+      <div id="settlement-body" class="settlement-body"></div>
+      <p id="settlement-wait-host" class="settlement-note hidden">等待房主开启下一局…</p>
+      <div class="modal-footer">
+        <button id="btn-next-round" class="btn-primary" type="button">下一局</button>
+        <button id="btn-return-menu" class="btn-ghost hidden" type="button">返回主菜单</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Unified Settings Modal (Appearance & Controls + Controversial Rules + Rules Ref + 12-Month Gallery) -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-box unified-settings-box">
+      <div class="rules-header">
+        <h2 class="modal-title">设定</h2>
+        <button id="btn-close-settings" class="icon-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="rules-tabs">
+        <button class="settings-tab active" data-stab="general" type="button">外观与操作</button>
+        <button class="settings-tab" data-stab="rules_cfg" type="button">争议与翻倍规则</button>
+        <button class="settings-tab" data-stab="guide" type="button">规则与役种</button>
+        <button class="settings-tab" data-stab="months" type="button">十二月牌谱</button>
+        <button class="settings-tab" data-stab="stats" type="button">役种统计</button>
+        <button class="settings-tab" data-stab="achievements" type="button">成就</button>
+        <button class="settings-tab" data-stab="tutorial" type="button">新手教程</button>
+        <button class="settings-tab" data-stab="about" type="button">关于</button>
+      </div>
+
+      <!-- Tab 1: Non-Rule Settings (Always live-editable even mid-game / online!) -->
+      <div id="stab-general" class="settings-pane">
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>桌面背景</strong>
+            <span>切换毛毡绿、榻榻米、漆器红、夜樱蓝或导入自定义背景图</span>
+          </div>
+          <div class="segmented" id="theme-selector">
+            <button type="button" data-theme="felt" class="selected">毛毡绿</button>
+            <button type="button" data-theme="tatami">榻榻米</button>
+            <button type="button" data-theme="lacquer">漆器红</button>
+            <button type="button" data-theme="indigo">夜樱蓝</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>自定义背景图</strong>
+            <span id="custom-bg-status">未导入（使用上方内置桌面纹理）</span>
+          </div>
+          <div class="custom-upload-actions">
+            <input id="input-custom-bg" type="file" accept="image/*" class="hidden" />
+            <button id="btn-import-bg" class="btn-ghost btn-sm" type="button">导入图片</button>
+            <button id="btn-clear-bg" class="btn-ghost btn-sm hidden" type="button">恢复默认</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>花札牌色（赤裏 / 黒裏）</strong>
+            <span>传统花札分红背与黑背两副牌，可每局红黑交替或固定单色</span>
+          </div>
+          <div class="segmented" id="deck-color-selector">
+            <button type="button" data-deckcolor="alternate" class="selected">红黑交替</button>
+            <button type="button" data-deckcolor="red">红背</button>
+            <button type="button" data-deckcolor="black">黑背</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>自定义牌背图</strong>
+            <span id="custom-back-status">未导入（使用默认纯色红/黑牌背）</span>
+          </div>
+          <div class="custom-upload-actions">
+            <input id="input-custom-back" type="file" accept="image/*" class="hidden" />
+            <button id="btn-import-back" class="btn-ghost btn-sm" type="button">导入牌背</button>
+            <button id="btn-clear-back" class="btn-ghost btn-sm hidden" type="button">恢复默认</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>可配对牌高亮</strong>
+            <span>轮到自己出牌时柔光提示可与场札配对的手牌（局内即时生效）</span>
+          </div>
+          <div class="segmented" id="highlight-selector">
+            <button type="button" data-highlight="off" class="selected">关闭</button>
+            <button type="button" data-highlight="on">开启</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>触感与界面音效</strong>
+            <span>按钮点击、出牌拍札、翻札与拍子木成役提示音</span>
+          </div>
+          <div class="segmented" id="sound-selector">
+            <button type="button" data-sound="on" class="selected">开启</button>
+            <button type="button" data-sound="off">静音</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>背景音乐（轻柔茶室风）</strong>
+            <span>温暖明快的大调轻音乐，默认关闭，局内可随时开关</span>
+          </div>
+          <div class="segmented" id="bgm-selector">
+            <button type="button" data-bgm="on">开启</button>
+            <button type="button" data-bgm="off" class="selected">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Controversial & Doubling Rules -->
+      <div id="stab-rules_cfg" class="settings-pane hidden">
+        <p id="rules-cfg-note" class="online-note hidden"></p>
+        <div class="settings-section">
+          <h3 class="settings-section-title">来来 (Koi-Koi) 规则开关</h3>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>花见酒 · 月见酒（5文）</strong>
+              <span>樱上幕+菊上杯 或 芒上月+菊上杯 即可成役</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiHanamiTsukimi" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>雨流（柳间道风破酒）</strong>
+              <span>任一方取得 11 月柳间道风时，本局花见酒与月见酒失效</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiAmeNagare" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>雨三光（含柳间道风 4文）</strong>
+              <span>传统三光不含 11 月柳间道风；开启后含柳三张光札亦可计 4 文</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiAmeSanko" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>菊上杯兼作素</strong>
+              <span>9 月菊上杯同时计入「种」与「素」张数（经典争议变体）</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiSakeAsKasu" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>配牌役（手四 / 四对 6文）</strong>
+              <span>发牌起手同月 4 张或 4 组对子直接胜出得 6 文</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiOpeningYaku" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>7 文以上翻倍（×2）</strong>
+              <span>基本役总分达到 7 文及以上时结算分数翻倍</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiDoubleSeven" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>反杀对手来来翻倍（×2）</strong>
+              <span>对手喊过「こいこい」后由己方成役结算时分数翻倍</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiDoubleOppKoi" />
+          </label>
+          <label class="toggle-row">
+            <div class="toggle-text">
+              <strong>自喊来来成役翻倍（×2）</strong>
+              <span>己方喊「こいこい」继续博弈并再次成役结算时额外翻倍</span>
+            </div>
+            <input type="checkbox" data-rule="koikoiDoubleSelfKoi" />
+          </label>
+          <div class="rule-select-row">
+            <div class="toggle-text">
+              <strong>赤短 / 青短 / 猪鹿蝶 额外张加分</strong>
+              <span>成役后每多拿 1 张同类别（短册/种）额外 +1 文</span>
+            </div>
+            <div class="segmented rule-segmented" data-rule-select="koikoiComboExtra">
+              <button type="button" data-val="0" class="selected">关闭</button>
+              <button type="button" data-val="1">+1</button>
+            </div>
+          </div>
+          <div class="rule-select-row">
+            <div class="toggle-text">
+              <strong>喊来来后牌尽未再成役</strong>
+              <span>本局曾喊「こいこい」但手牌出尽未再成新役时的裁定</span>
+            </div>
+            <div class="segmented rule-segmented" data-rule-select="koikoiExhaustRule">
+              <button type="button" data-val="draw" class="selected">流局</button>
+              <button type="button" data-val="last_caller">上一达成者胜</button>
+            </div>
+          </div>
+          <div class="rule-select-row">
+            <div class="toggle-text">
+              <strong>无人成役流局判定</strong>
+              <span>整局无人成役牌尽时，是否启用亲权或子权（6 文）</span>
+            </div>
+            <div class="segmented rule-segmented" data-rule-select="koikoiNoYakuDrawRule">
+              <button type="button" data-val="none" class="selected">流局 0文</button>
+              <button type="button" data-val="oya">亲权 +6文</button>
+              <button type="button" data-val="ko">子权 +6文</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3 class="settings-section-title">花合 (Hana-Awase) 可选规则</h3>
+          <div class="rule-select-row">
+            <div class="toggle-text">
+              <strong>花合出来役分值</strong>
+              <span>平衡版调高松桐坊主(60)/表菅原(60)/猪鹿蝶(40)/花见月见(30)；传统版采用日本经典分值(20/30/40/60)</span>
+            </div>
+            <div class="segmented rule-segmented" data-rule-select="hanaScorePreset">
+              <button type="button" data-val="balanced" class="selected">平衡版</button>
+              <button type="button" data-val="traditional">传统版</button>
+            </div>
+          </div>
+          <div class="rule-select-row">
+            <div class="toggle-text">
+              <strong>花合庄家判定</strong>
+              <span>默认传统胜者做庄（净得分最高者任下局亲）；也可选每局按座次顺序轮换</span>
+            </div>
+            <div class="segmented rule-segmented" data-rule-select="hanaOyaRule">
+              <button type="button" data-val="winner" class="selected">胜者做庄</button>
+              <button type="button" data-val="rotate">顺序轮换</button>
+            </div>
+          </div>
+          <div class="rule-select-row">
+            <div class="toggle-text">
+              <strong>雨岛（11 月柳全 4 张）</strong>
+              <span>可选计 +20 点、触发雨流（全员出来役作废纯拼札点）或关闭；其余役种均为花合固定规则</span>
+            </div>
+            <div class="segmented rule-segmented" data-rule-select="hanaAmeshimaMode">
+              <button type="button" data-val="points" class="selected">+20点</button>
+              <button type="button" data-val="nagare">雨流废役</button>
+              <button type="button" data-val="off">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer" id="rules-cfg-footer">
+          <button id="btn-reset-settings" class="btn-ghost" type="button">恢复默认</button>
+        </div>
+      </div>
+
+      <!-- Tab 3: Rules & Yaku Guide -->
+      <div id="stab-guide" class="settings-pane hidden">
+        <div class="sub-tabs">
+          <button class="guide-subtab active" data-guide="koikoi" type="button">来来 (Koi-Koi)</button>
+          <button class="guide-subtab" data-guide="hanaawase" type="button">花合 (Hana-Awase)</button>
+          <button class="guide-subtab" data-guide="mushi" type="button">虫花札 (むし)</button>
+          <button class="guide-subtab" data-guide="roppyakken" type="button">六百间 (六百間)</button>
+        </div>
+        <div id="guide-content" class="rules-content"></div>
+      </div>
+
+      <!-- Tab 4: 12-Month Card Gallery -->
+      <div id="stab-months" class="settings-pane hidden">
+        <div id="months-content" class="rules-content"></div>
+      </div>
+
+      <!-- Tab 5: Yaku Achievement Statistics -->
+      <div id="stab-stats" class="settings-pane hidden">
+        <div id="stats-content" class="rules-content stats-content"></div>
+        <div class="modal-footer">
+          <button id="btn-reset-stats" class="btn-ghost" type="button">清空统计记录</button>
+        </div>
+      </div>
+
+      <!-- Tab 6: Achievements -->
+      <div id="stab-achievements" class="settings-pane hidden">
+        <div id="achievements-content" class="rules-content achievements-content"></div>
+        <div class="modal-footer">
+          <button id="btn-reset-achievements" class="btn-ghost" type="button">重置成就</button>
+        </div>
+      </div>
+
+      <!-- Tab 7: Beginner Tutorial -->
+      <div id="stab-tutorial" class="settings-pane hidden">
+        <div id="tutorial-content" class="rules-content tutorial-content"></div>
+      </div>
+
+      <!-- Tab 8: About -->
+      <div id="stab-about" class="settings-pane hidden">
+        <div class="about-card about-hero">
+          <div class="about-crest">弦</div>
+          <div class="about-hero-text">
+            <h3>弦月花札 · v1.0</h3>
+            <p class="about-subtitle">日本传统花札桌面与联机合集</p>
+            <div class="about-author-row">
+              <span class="about-badge">开发：<strong>Gemini</strong></span>
+              <span class="about-badge">策划 / 驾驶员：<strong>Cosinite / 余弦</strong></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="about-card">
+          <h4>收录玩法与设计说明</h4>
+          <ul class="about-list">
+            <li><strong>来来（Koi-Koi · 2人）</strong>：内置 11 项经典争议与翻倍开关，支持局内查看场况、积分累加与筹码对赌。</li>
+            <li><strong>花合（Hana-Awase · 3人）</strong>：提供「传统版」与「平衡版」双分值预设——平衡版适度调高了松桐坊主、表菅原、猪鹿蝶等在传统花合中偏弱的役种分值，使三光与三种博弈更具张力；同时支持胜者做庄 / 顺序轮换与雨岛规则切换。</li>
+            <li><strong>虫花札（むし · 2人 · 40张）</strong>：去除 6、7 月，完整还原鬼札（11 月柳雷鼓）万能配对与流归（流れ込み）机制。</li>
+            <li><strong>六百间（六百間 · 2人 · 600点制）</strong>：采用 50/10/0 特殊牌点，包含万能牌ガジ（柳间道风）、四光/七短一击必杀（イチコロ）与吹消（フケ）。</li>
+          </ul>
+        </div>
+
+        <div class="about-card">
+          <h4>特色功能</h4>
+          <ul class="about-list">
+            <li>支持单人 AI 对战，以及局域网 / 内网穿透多人联机（含 AI 补位与快捷语互动）。</li>
+            <li>内置 4 套桌面主题与红/黑传统牌背，支持自由导入本地自定义桌面背景与牌背图片。</li>
+            <li>内置役种达成统计、20 项全玩法成就系统、十二月牌谱与零基础新手教程。</li>
+          </ul>
+        </div>
+
+        <div class="about-card">
+          <h4>规则参考、素材出处与致谢</h4>
+          <p class="about-text">
+            各玩法传统规则参考自《新しい花札入門（入門編）》等日本花札文献资料；所有触感音效与轻柔茶室风背景音乐均由 Web Audio API 实时合成。
+          </p>
+          <p class="about-text">
+            <strong>牌面矢量素材出处：</strong>基于 Wikimedia Commons 开源花札矢量图（<code>Category:SVG Hanafuda</code>，原作者 Louie Mantia 等，采用 <strong>CC BY-SA 4.0</strong> 协议）进行配色与红/黑牌背适配。
+          </p>
+          <p class="about-text about-thanks">
+            感谢每一位游玩、测试并提出宝贵建议的花札同好！祝君手气长虹，五光常伴。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Exit Match Confirm Modal -->
+  <div id="exit-confirm-modal" class="modal-backdrop hidden">
+    <div class="modal-box exit-confirm-box">
+      <h2 class="modal-title">退出对局</h2>
+      <p class="exit-confirm-desc">当前对局尚未结束，确定要退出并返回主菜单吗？</p>
+      <div class="modal-footer">
+        <button id="btn-exit-cancel" class="btn-ghost" type="button">继续对局</button>
+        <button id="btn-exit-confirm" class="btn-primary" type="button">确认退出</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom-Right Steam-style Achievement Toast Stack -->
+  <div id="achievement-toast-stack" class="achievement-toast-stack" aria-live="polite"></div>
+
+  <script src="js/cards.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
