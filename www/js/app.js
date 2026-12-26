@@ -138,6 +138,12 @@
     highlightButtons: document.querySelectorAll('#highlight-selector button'),
     soundButtons: document.querySelectorAll('#sound-selector button'),
     bgmButtons: document.querySelectorAll('#bgm-selector button'),
+    orientationPrefRow: document.getElementById('orientation-pref-row'),
+    orientationButtons: document.querySelectorAll('#orientation-selector button'),
+    orientationConfirmModal: document.getElementById('orientation-confirm-modal'),
+    orientationConfirmDesc: document.getElementById('orientation-confirm-desc'),
+    btnOrientRevert: document.getElementById('btn-orient-revert'),
+    btnOrientConfirm: document.getElementById('btn-orient-confirm'),
     inputCustomBg: document.getElementById('input-custom-bg'),
     btnImportBg: document.getElementById('btn-import-bg'),
     btnClearBg: document.getElementById('btn-clear-bg'),
@@ -4129,6 +4135,103 @@
   if (dom.bgmButtons) {
     dom.bgmButtons.forEach(function (btn) {
       btn.addEventListener('click', function () { applyBgm(btn.dataset.bgm === 'on'); });
+    });
+  }
+
+  // Android native orientation switcher with 5-second auto-revert to portrait
+  let orientRevertTimer = null;
+  let orientCountdown = 0;
+  let currentOrient = 'portrait';
+
+  function syncOrientationUI(mode) {
+    currentOrient = mode === 'landscape' ? 'landscape' : 'portrait';
+    if (dom.orientationButtons) {
+      dom.orientationButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.orient === currentOrient);
+      });
+    }
+  }
+
+  function clearOrientTimer() {
+    if (orientRevertTimer) {
+      clearInterval(orientRevertTimer);
+      orientRevertTimer = null;
+    }
+  }
+
+  function revertToPortrait() {
+    clearOrientTimer();
+    if (dom.orientationConfirmModal) dom.orientationConfirmModal.classList.add('hidden');
+    if (window.AndroidOrientation && window.AndroidOrientation.setOrientation) {
+      try { window.AndroidOrientation.setOrientation('portrait', true); } catch (e) {}
+    }
+    syncOrientationUI('portrait');
+  }
+
+  function requestOrientationSwitch(target) {
+    if (target === currentOrient) return;
+    if (target === 'portrait') {
+      revertToPortrait();
+      return;
+    }
+    // Switching to landscape: apply temporarily & require confirm within 5 seconds
+    if (window.AndroidOrientation && window.AndroidOrientation.setOrientation) {
+      try { window.AndroidOrientation.setOrientation('landscape', false); } catch (e) {}
+    }
+    syncOrientationUI('landscape');
+    clearOrientTimer();
+    orientCountdown = 5;
+    if (dom.orientationConfirmDesc) {
+      dom.orientationConfirmDesc.textContent = '已切换为横屏模式，是否保留？（' + orientCountdown + ' 秒后自动切回竖屏）';
+    }
+    if (dom.btnOrientConfirm) {
+      dom.btnOrientConfirm.textContent = '确定保留 (' + orientCountdown + 's)';
+    }
+    if (dom.orientationConfirmModal) dom.orientationConfirmModal.classList.remove('hidden');
+
+    orientRevertTimer = setInterval(function () {
+      orientCountdown -= 1;
+      if (orientCountdown <= 0) {
+        revertToPortrait();
+        return;
+      }
+      if (dom.orientationConfirmDesc) {
+        dom.orientationConfirmDesc.textContent = '已切换为横屏模式，是否保留？（' + orientCountdown + ' 秒后自动切回竖屏）';
+      }
+      if (dom.btnOrientConfirm) {
+        dom.btnOrientConfirm.textContent = '确定保留 (' + orientCountdown + 's)';
+      }
+    }, 1000);
+  }
+
+  if (window.AndroidOrientation) {
+    if (dom.orientationPrefRow) dom.orientationPrefRow.classList.remove('hidden');
+    try {
+      syncOrientationUI(window.AndroidOrientation.getOrientation());
+    } catch (e) {
+      syncOrientationUI('portrait');
+    }
+  }
+
+  if (dom.orientationButtons) {
+    dom.orientationButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        requestOrientationSwitch(btn.dataset.orient);
+      });
+    });
+  }
+
+  if (dom.btnOrientRevert) {
+    dom.btnOrientRevert.addEventListener('click', revertToPortrait);
+  }
+  if (dom.btnOrientConfirm) {
+    dom.btnOrientConfirm.addEventListener('click', function () {
+      clearOrientTimer();
+      if (dom.orientationConfirmModal) dom.orientationConfirmModal.classList.add('hidden');
+      if (window.AndroidOrientation && window.AndroidOrientation.setOrientation) {
+        try { window.AndroidOrientation.setOrientation('landscape', true); } catch (e) {}
+      }
+      syncOrientationUI('landscape');
     });
   }
 
