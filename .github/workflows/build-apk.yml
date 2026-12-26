@@ -45,7 +45,7 @@ jobs:
 
       - name: Configure phone=portrait / tablet=landscape orientation & crescent app icons
         run: |
-          # 1. Copy custom crescent-moon launcher icons into Android res/
+          # 1. Copy custom crescent-moon launcher icons into Android res/ & override Capacitor default vector icons!
           if [ -d "android-icons" ]; then
             for dir in android-icons/mipmap-*; do
               base=$(basename "$dir")
@@ -53,32 +53,80 @@ jobs:
               cp -f "$dir/"*.png "android/app/src/main/res/$base/"
             done
           fi
+          # Remove Capacitor default drawable XML icons that override mipmap PNGs on Android 8+
+          rm -f android/app/src/main/res/drawable/ic_launcher_foreground.xml \
+                android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml \
+                android/app/src/main/res/drawable/ic_launcher_background.xml
           # Set adaptive icon background color to lacquer dark (#181512)
-          BG_XML="android/app/src/main/res/values/ic_launcher_background.xml"
-          cat > "$BG_XML" << 'EOF'
+          mkdir -p android/app/src/main/res/values android/app/src/main/res/mipmap-anydpi-v26
+          cat > android/app/src/main/res/values/ic_launcher_background.xml << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <color name="ic_launcher_background">#181512</color>
           </resources>
           EOF
+          # Explicitly point Android 8+ adaptive icons to our crescent-moon mipmap foreground!
+          cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+          cp -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
 
-          # 2. Patch MainActivity.java: Phone (<600dp) -> Portrait, Tablet/Pad (>=600dp) -> Sensor Landscape
+          # 2. Patch MainActivity.java: Default Portrait + JS bridge for in-app Portrait/Landscape toggle (with 5s confirm)
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
           if [ -n "$MAIN_ACT" ]; then
             PKG=$(grep -m1 '^package ' "$MAIN_ACT")
             cat > "$MAIN_ACT" << EOF
           $PKG
 
+          import android.content.SharedPreferences;
           import android.content.pm.ActivityInfo;
           import android.os.Bundle;
+          import android.webkit.JavascriptInterface;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
+              private static final String PREFS = "hanafuda_orient_prefs";
+              private static final String KEY_ORIENT = "screen_orient";
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  int sw = getResources().getConfiguration().smallestScreenWidthDp;
-                  if (sw >= 600) {
+                  SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                  String saved = sp.getString(KEY_ORIENT, "portrait");
+                  applyOrientation(saved);
+
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      getBridge().getWebView().addJavascriptInterface(new Object() {
+                          @JavascriptInterface
+                          public String getOrientation() {
+                              return getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_ORIENT, "portrait");
+                          }
+
+                          @JavascriptInterface
+                          public void setOrientation(final String mode, final boolean persist) {
+                              if (persist) {
+                                  getSharedPreferences(PREFS, MODE_PRIVATE)
+                                      .edit()
+                                      .putString(KEY_ORIENT, "landscape".equals(mode) ? "landscape" : "portrait")
+                                      .apply();
+                              }
+                              runOnUiThread(new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      applyOrientation(mode);
+                                  }
+                              });
+                          }
+                      }, "AndroidOrientation");
+                  }
+              }
+
+              private void applyOrientation(String mode) {
+                  if ("landscape".equals(mode)) {
                       setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
                   } else {
                       setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
