@@ -1,0 +1,90 @@
+name: Build Android APK & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release 版本号（例如 v1.0.0，留空则仅输出构建产物不发 Release）'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Initialize & sync Android project
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Lock landscape orientation for tabletop gameplay
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "screenOrientation" "$MANIFEST"; then
+            sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' "$MANIFEST"
+          fi
+
+      - name: Build Android APK (Debug-signed, directly installable)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare APK artifact
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/GengetsuHanafuda-v1.0.apk"
+
+      - name: Upload APK as Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GengetsuHanafuda-APK
+          path: dist/GengetsuHanafuda-v1.0.apk
+
+      - name: Create GitHub Release (on tag push or manual tag input)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
+          name: 弦月花札 ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.event.inputs.release_tag }}
+          body: |
+            ## 弦月花札 · Gengetsu Hanafuda
+
+            收录四种日本传统花札玩法的桌面与移动端合集：
+            - **来来（Koi-Koi · 2人）**：11 项经典争议与翻倍开关、局内查看场况、积分累加 / 筹码对赌
+            - **花合（Hana-Awase · 3人）**：平衡版 / 传统版双分值预设、胜者做庄 / 顺序轮换、雨岛规则可选
+            - **虫花札（むし · 2人 · 40张）**：去 6·7 月、鬼札（11 月柳雷鼓）万能配对与流归规则
+            - **六百间（六百間 · 2人 · 600点制）**：50/10/0 特殊点值、万能牌ガジ、四光/七短一击必杀与吹消
+
+            ### 署名与出处
+            - **开发**：Gemini
+            - **策划 / 驾驶员**：Cosinite / 余弦
+            - **牌面矢量素材出处**：Wikimedia Commons `Category:SVG Hanafuda`（Louie Mantia 等贡献，CC BY-SA 4.0）
+          files: |
+            dist/GengetsuHanafuda-v1.0.apk
