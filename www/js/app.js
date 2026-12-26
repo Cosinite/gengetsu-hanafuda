@@ -140,6 +140,7 @@
     bgmButtons: document.querySelectorAll('#bgm-selector button'),
     orientationPrefRow: document.getElementById('orientation-pref-row'),
     orientationButtons: document.querySelectorAll('#orientation-selector button'),
+    handLayoutButtons: document.querySelectorAll('#hand-layout-selector button'),
     orientationConfirmModal: document.getElementById('orientation-confirm-modal'),
     orientationConfirmDesc: document.getElementById('orientation-confirm-desc'),
     btnOrientRevert: document.getElementById('btn-orient-revert'),
@@ -515,6 +516,7 @@
       scoringMode: 'accumulate',
       tableTheme: 'felt',
       deckColorMode: 'alternate', // 'alternate' | 'red' | 'black'
+      handLayout: 'single', // 'single' | 'grid44' (portrait mobile)
       highlightPlayable: false,
       soundEnabled: true,
       bgmEnabled: false,
@@ -532,6 +534,7 @@
         scoringMode: parsed.scoringMode === 'chips' ? 'chips' : 'accumulate',
         tableTheme: ['felt', 'tatami', 'lacquer', 'indigo'].indexOf(parsed.tableTheme) >= 0 ? parsed.tableTheme : 'felt',
         deckColorMode: ['alternate', 'red', 'black'].indexOf(parsed.deckColorMode) >= 0 ? parsed.deckColorMode : 'alternate',
+        handLayout: parsed.handLayout === 'grid44' ? 'grid44' : 'single',
         highlightPlayable: Boolean(parsed.highlightPlayable),
         soundEnabled: parsed.soundEnabled !== false,
         bgmEnabled: Boolean(parsed.bgmEnabled),
@@ -550,6 +553,7 @@
         scoringMode: state.scoringMode,
         tableTheme: state.tableTheme,
         deckColorMode: state.deckColorMode,
+        handLayout: state.handLayout,
         highlightPlayable: state.highlightPlayable,
         soundEnabled: state.soundEnabled,
         bgmEnabled: state.bgmEnabled,
@@ -566,6 +570,7 @@
     scoringMode: initial.scoringMode,
     tableTheme: initial.tableTheme,
     deckColorMode: initial.deckColorMode,
+    handLayout: initial.handLayout,
     highlightPlayable: initial.highlightPlayable,
     soundEnabled: initial.soundEnabled,
     bgmEnabled: initial.bgmEnabled,
@@ -742,6 +747,19 @@
     return (state.currentRound % 2 === 1) ? 'red' : 'black';
   }
 
+  function applyHandLayout(layout) {
+    if (layout && ['single', 'grid44'].indexOf(layout) >= 0) {
+      state.handLayout = layout;
+      saveSettings();
+    }
+    document.body.dataset.handLayout = state.handLayout === 'grid44' ? 'grid44' : 'single';
+    if (dom.handLayoutButtons) {
+      dom.handLayoutButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.handlayout === state.handLayout);
+      });
+    }
+  }
+
   function applyDeckColor(mode) {
     if (mode && ['alternate', 'red', 'black'].indexOf(mode) >= 0) {
       state.deckColorMode = mode;
@@ -755,6 +773,11 @@
     dom.deckColorButtons.forEach(function (b) {
       b.classList.toggle('selected', b.dataset.deckcolor === state.deckColorMode);
     });
+    if (dom.handLayoutButtons) {
+      dom.handLayoutButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.handlayout === state.handLayout);
+      });
+    }
   }
 
   function applyHighlight(enabled) {
@@ -3611,6 +3634,11 @@
     dom.deckColorButtons.forEach(function (b) {
       b.classList.toggle('selected', b.dataset.deckcolor === state.deckColorMode);
     });
+    if (dom.handLayoutButtons) {
+      dom.handLayoutButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.handlayout === state.handLayout);
+      });
+    }
     dom.highlightButtons.forEach(function (b) {
       b.classList.toggle('selected', (b.dataset.highlight === 'on') === state.highlightPlayable);
     });
@@ -4145,7 +4173,13 @@
 
   function syncOrientationUI(mode) {
     currentOrient = mode === 'landscape' ? 'landscape' : 'portrait';
-    if (dom.orientationButtons) {
+    if (dom.handLayoutButtons) {
+    dom.handLayoutButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () { applyHandLayout(btn.dataset.handlayout); });
+    });
+  }
+
+  if (dom.orientationButtons) {
       dom.orientationButtons.forEach(function (b) {
         b.classList.toggle('selected', b.dataset.orient === currentOrient);
       });
@@ -4211,6 +4245,12 @@
     } catch (e) {
       syncOrientationUI('portrait');
     }
+  }
+
+  if (dom.handLayoutButtons) {
+    dom.handLayoutButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () { applyHandLayout(btn.dataset.handlayout); });
+    });
   }
 
   if (dom.orientationButtons) {
@@ -4482,6 +4522,7 @@
     }
   }, 4000);
 
+  applyHandLayout();
   syncMenuUI();
   checkAutoJoinFromURL();
 })(window);
