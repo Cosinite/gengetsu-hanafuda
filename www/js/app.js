@@ -4466,20 +4466,147 @@
     });
   }
 
-  // Touch device: tap captured pile to toggle expand/collapse (since touch has no :hover)
-  document.addEventListener('click', function (e) {
-    const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-    if (!isTouch) return;
-    const grp = e.target && e.target.closest ? e.target.closest('.cap-group') : null;
-    const expanded = document.querySelectorAll('.cap-group.touch-expanded');
-    if (grp) {
-      const wasExpanded = grp.classList.contains('touch-expanded');
-      expanded.forEach(function (el) { el.classList.remove('touch-expanded'); });
-      if (!wasExpanded) grp.classList.add('touch-expanded');
-    } else if (expanded.length > 0) {
-      expanded.forEach(function (el) { el.classList.remove('touch-expanded'); });
+  // Touch device: long-press & drag magnifier on captured piles (top-level fixed portal, never clipped!)
+  (function initTouchCapturedLoupe() {
+    const loupeEl = document.createElement('div');
+    loupeEl.id = 'cap-loupe';
+    loupeEl.className = 'cap-loupe hidden';
+    loupeEl.innerHTML = '<div class="cap-loupe-card"><img alt="" draggable="false" /></div><div class="cap-loupe-label"></div>';
+    document.body.appendChild(loupeEl);
+
+    const loupeImg = loupeEl.querySelector('img');
+    const loupeLabel = loupeEl.querySelector('.cap-loupe-label');
+
+    const CAT_CN = { hikari: '光', tane: '种', tanzaku: '短', kasu: '素' };
+    let holdTimer = null;
+    let activeArea = null;
+    let loupeActive = false;
+    let currentCardEl = null;
+    let startX = 0;
+    let startY = 0;
+
+    function clearLoupe() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+      loupeActive = false;
+      activeArea = null;
+      if (currentCardEl) {
+        currentCardEl.classList.remove('loupe-target');
+        currentCardEl = null;
+      }
+      loupeEl.classList.add('hidden');
     }
-  });
+
+    function findCardAtPoint(x, y, area) {
+      if (!area) return null;
+      if (document.elementsFromPoint) {
+        const els = document.elementsFromPoint(x, y);
+        for (let i = 0; i < els.length; i++) {
+          const c = els[i].closest ? els[i].closest('.hf-card') : null;
+          if (c && area.contains(c)) return c;
+        }
+      }
+      // Fallback: nearest card in the same captured area (smooth scrubbing across gaps/overlaps)
+      const cards = area.querySelectorAll('.hf-card');
+      let best = null;
+      let bestDist = 72;
+      for (let i = 0; i < cards.length; i++) {
+        const r = cards[i].getBoundingClientRect();
+        const cx = r.left + r.width * 0.5;
+        const cy = r.top + r.height * 0.5;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < bestDist) {
+          bestDist = d;
+          best = cards[i];
+        }
+      }
+      return best;
+    }
+
+    function updateLoupe(cardEl, clientX, clientY) {
+      if (!cardEl) return;
+      if (currentCardEl !== cardEl) {
+        if (currentCardEl) currentCardEl.classList.remove('loupe-target');
+        currentCardEl = cardEl;
+        currentCardEl.classList.add('loupe-target');
+
+        const cid = cardEl.dataset.cardId;
+        const img = cardEl.querySelector('img');
+        if (img) loupeImg.src = img.src;
+
+        const cardObj = cid ? Cards.DECK_DATA.find(function (c) { return c.id === cid; }) : null;
+        if (cardObj) {
+          let extra = CAT_CN[cardObj.category] || '';
+          if (state.mode === 'roppyakken') {
+            extra += ' · ' + Rules.getRoppyakkenCardPts(cardObj) + '点';
+          } else if (state.mode === 'hanaawase' || state.mode === 'mushi') {
+            extra += ' · ' + (cardObj.hanaPts || 0) + '点';
+          }
+          loupeLabel.textContent = cardObj.month + '月 ' + cardObj.name + '（' + extra + '）';
+        } else {
+          loupeLabel.textContent = cardEl.title || '';
+        }
+      }
+
+      loupeEl.classList.remove('hidden');
+      const lw = loupeEl.offsetWidth || 120;
+      const lh = loupeEl.offsetHeight || 205;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      const left = Math.max(10, Math.min(vw - lw - 10, clientX - lw * 0.5));
+      // Opponent cards near top -> show BELOW finger; player cards near bottom -> show ABOVE finger
+      let top;
+      if (clientY < vh * 0.45) {
+        top = Math.min(vh - lh - 10, clientY + 42);
+      } else {
+        top = Math.max(10, clientY - lh - 42);
+      }
+      loupeEl.style.left = Math.round(left) + 'px';
+      loupeEl.style.top = Math.round(top) + 'px';
+    }
+
+    document.addEventListener('touchstart', function (e) {
+      if (!e.touches || e.touches.length !== 1) { clearLoupe(); return; }
+      const area = e.target && e.target.closest ? e.target.closest('.captured-area') : null;
+      if (!area) return;
+      const t = e.touches[0];
+      const initialCard = findCardAtPoint(t.clientX, t.clientY, area);
+      if (!initialCard) return;
+
+      activeArea = area;
+      startX = t.clientX;
+      startY = t.clientY;
+      holdTimer = setTimeout(function () {
+        holdTimer = null;
+        loupeActive = true;
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) {} }
+        const cardNow = findCardAtPoint(startX, startY, activeArea) || initialCard;
+        updateLoupe(cardNow, startX, startY);
+      }, 180);
+    }, { passive: true });
+
+    document.addEventListener('touchmove', function (e) {
+      if (!activeArea || !e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (!loupeActive) {
+        if (Math.hypot(t.clientX - startX, t.clientY - startY) > 12) {
+          clearLoupe();
+        }
+        return;
+      }
+      e.preventDefault();
+      const card = findCardAtPoint(t.clientX, t.clientY, activeArea);
+      if (card) updateLoupe(card, t.clientX, t.clientY);
+    }, { passive: false });
+
+    document.addEventListener('touchend', clearLoupe, { passive: true });
+    document.addEventListener('touchcancel', clearLoupe, { passive: true });
+    document.addEventListener('contextmenu', function (e) {
+      if (e.target && e.target.closest && e.target.closest('.captured-area')) {
+        e.preventDefault();
+      }
+    });
+  })();
 
   // Global subtle UI click sound for buttons (menus, tabs, settings, dialogs)
   document.addEventListener('click', function (e) {
