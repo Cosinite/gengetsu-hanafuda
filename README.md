@@ -1,6 +1,7 @@
 # 弦月花札 · Gengetsu Hanafuda (v1.0)
 
 日本传统花札合集，支持 **Windows 桌面版（WebView2）**、**网页版** 与 **Android APK（Capacitor 云端自动构建）**。
+网页端在线即玩：https://hanafuda.cosinite.top/
 
 ## 收录玩法
 - **来来（Koi-Koi · 2人）**：支持 11 项经典争议与翻倍规则开关、局内查看场况、积分累加与筹码对赌。
