@@ -1225,6 +1225,7 @@
 
     if (!info.resolved) {
       dom.oyaDeckRow.classList.remove('hidden');
+      dom.oyaDeckRow.classList.toggle('is-six', info.poolCount === 6);
       dom.oyaResultsRow.classList.add('hidden');
       dom.oyaVerdict.classList.add('hidden');
       dom.btnOyaConfirm.classList.add('hidden');
@@ -2648,8 +2649,9 @@
 
     dom.settlementBody.innerHTML = html;
     if (info.capturedBySeat && info.capturedBySeat.length > 0) {
+      const isCompactMobile = window.innerWidth <= 720 || window.innerHeight <= 540;
       const capSection = document.createElement('div');
-      capSection.className = 'settlement-captured-section';
+      capSection.className = 'settlement-captured-section' + (isCompactMobile ? ' is-collapsed' : '');
       info.capturedBySeat.forEach(function (entry) {
         const rowEl = document.createElement('div');
         rowEl.className = 'settlement-cap-row';
@@ -2663,6 +2665,19 @@
         rowEl.appendChild(areaEl);
         capSection.appendChild(rowEl);
       });
+
+      const toggleWrap = document.createElement('div');
+      toggleWrap.className = 'settlement-cap-toggle-wrap';
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn-ghost btn-sm settlement-cap-toggle';
+      toggleBtn.textContent = isCompactMobile ? '查看本局取札 ▾' : '收起本局取札 ▴';
+      toggleBtn.addEventListener('click', function () {
+        const collapsed = capSection.classList.toggle('is-collapsed');
+        toggleBtn.textContent = collapsed ? '查看本局取札 ▾' : '收起本局取札 ▴';
+      });
+      toggleWrap.appendChild(toggleBtn);
+      dom.settlementBody.appendChild(toggleWrap);
       dom.settlementBody.appendChild(capSection);
     }
     dom.settlementModal.classList.remove('hidden');
@@ -2738,14 +2753,70 @@
       capEl.removeAttribute('title');
     }
 
-    // Auto-switch opponent captured pile to vertical layout if horizontal content overflows its box
-    if (capEl.classList.contains('opponent-captured')) {
-      capEl.classList.remove('is-vertical-cap');
+    // Dynamically tighten card overlap so captured cards ALWAYS stay in a single fixed row/column without wrapping or jumping
+    if (!capEl.classList.contains('settlement-captured')) {
+      capEl.style.removeProperty('--cap-overlap');
       requestAnimationFrame(function () {
-        if (capEl.clientWidth > 0 && capEl.scrollWidth > capEl.clientWidth + 4) {
-          capEl.classList.add('is-vertical-cap');
-        }
+        fitCapturedPile(capEl, mode);
       });
+    }
+  }
+
+  function fitCapturedPile(capEl, mode) {
+    if (!capEl || !capEl.isConnected) return;
+    const groups = capEl.querySelectorAll('.cap-group');
+    if (groups.length === 0) return;
+
+    const isPortraitMobile = window.matchMedia && window.matchMedia('(orientation: portrait) and (max-width: 720px)').matches;
+    const isVertical3POpp = isPortraitMobile && mode === 'hanaawase' && capEl.classList.contains('opponent-captured');
+
+    if (isVertical3POpp) {
+      const availH = Math.max(40, capEl.clientHeight - 4);
+      groups.forEach(function (g) {
+        const cards = g.querySelectorAll('.hf-card');
+        if (cards.length <= 1) {
+          g.style.removeProperty('--vcap-overlap');
+          return;
+        }
+        const cardH = cards[0].getBoundingClientRect().height || 31;
+        const maxStep = Math.floor((availH - cardH) / (cards.length - 1));
+        const defaultStep = Math.round(cardH * 0.34);
+        const step = Math.max(4, Math.min(defaultStep, maxStep));
+        g.style.setProperty('--vcap-overlap', Math.round(step - cardH) + 'px');
+      });
+      return;
+    }
+
+    // Horizontal single-row fit: measure available width and tighten --cap-overlap if needed
+    const availW = capEl.clientWidth;
+    if (availW <= 0) return;
+    const firstCard = capEl.querySelector('.hf-card');
+    if (!firstCard) return;
+    const cardW = firstCard.getBoundingClientRect().width || 30;
+    const style = getComputedStyle(capEl);
+    const gap = parseFloat(style.columnGap || style.gap) || 6;
+    const badge = capEl.querySelector('.kasu-count-badge');
+    const badgeW = badge ? (badge.getBoundingClientRect().width + 8) : 0;
+
+    let totalOverlapCards = 0;
+    groups.forEach(function (g) {
+      const n = g.querySelectorAll('.hf-card').length;
+      if (n > 1) totalOverlapCards += (n - 1);
+    });
+    if (totalOverlapCards === 0) return;
+
+    const fixedW = groups.length * (cardW + 6) + Math.max(0, groups.length - 1) * gap + badgeW + 6;
+    const isPlayer = capEl.classList.contains('player-captured');
+    const defaultOverlap = isPortraitMobile ? (isPlayer ? -16 : -15) : (isPlayer ? -28 : -24);
+    const defaultStep = Math.max(4, cardW + defaultOverlap);
+    const neededW = fixedW + totalOverlapCards * defaultStep;
+
+    if (neededW > availW) {
+      const maxStep = Math.floor((availW - fixedW) / totalOverlapCards);
+      const step = Math.max(3, Math.min(defaultStep, maxStep));
+      capEl.style.setProperty('--cap-overlap', Math.round(step - cardW) + 'px');
+    } else {
+      capEl.style.removeProperty('--cap-overlap');
     }
   }
 
@@ -4295,7 +4366,7 @@
     clearOrientTimer();
     orientCountdown = 5;
     if (dom.orientationConfirmDesc) {
-      dom.orientationConfirmDesc.textContent = '已切换为横屏模式，是否保留？（' + orientCountdown + ' 秒后自动切回竖屏）';
+      dom.orientationConfirmDesc.textContent = '已切换为横屏模式（仅适配平板 / Pad），是否保留？（' + orientCountdown + ' 秒后自动切回竖屏）';
     }
     if (dom.btnOrientConfirm) {
       dom.btnOrientConfirm.textContent = '确定保留 (' + orientCountdown + 's)';
@@ -4309,7 +4380,7 @@
         return;
       }
       if (dom.orientationConfirmDesc) {
-        dom.orientationConfirmDesc.textContent = '已切换为横屏模式，是否保留？（' + orientCountdown + ' 秒后自动切回竖屏）';
+        dom.orientationConfirmDesc.textContent = '已切换为横屏模式（仅适配平板 / Pad），是否保留？（' + orientCountdown + ' 秒后自动切回竖屏）';
       }
       if (dom.btnOrientConfirm) {
         dom.btnOrientConfirm.textContent = '确定保留 (' + orientCountdown + 's)';
