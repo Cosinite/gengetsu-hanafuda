@@ -637,6 +637,10 @@
     allowAiFillOption: true,
     serverMode: 'public', // 'public' (Cloudflare relay) | 'local' (PC LAN server)
     serverBase: '',
+    useWebSocket: false,
+    ws: null,
+    wsPingTimer: null,
+    wsReconnectTimer: null,
     roomId: '',
     token: '',
     mySeatId: 0,
@@ -3033,15 +3037,41 @@
     return base + path;
   }
 
+  function wsUrl(path) {
+    const base = (net.serverBase || window.location.origin || '').replace(/\/+$/, '');
+    const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+    return wsBase + path;
+  }
+
+  function closeNetWebSocket() {
+    if (net.wsPingTimer) {
+      clearInterval(net.wsPingTimer);
+      net.wsPingTimer = null;
+    }
+    if (net.wsReconnectTimer) {
+      clearTimeout(net.wsReconnectTimer);
+      net.wsReconnectTimer = null;
+    }
+    if (net.ws) {
+      const oldWs = net.ws;
+      net.ws = null;
+      try { oldWs.onclose = null; oldWs.onmessage = null; oldWs.close(1000, 'leave'); } catch (e) {}
+    }
+  }
+
   function stopNetPolling() {
     if (net.pollTimer) {
       clearInterval(net.pollTimer);
       net.pollTimer = null;
     }
+    closeNetWebSocket();
   }
 
   function sendLeaveBestEffort() {
     if (net.role === 'offline' || !net.roomId || !net.token) return;
+    if (net.ws && net.ws.readyState === 1) {
+      try { net.ws.send(JSON.stringify({ type: 'leave' })); } catch (e) {}
+    }
     fetch(apiUrl('/api/room/leave'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -3050,9 +3080,10 @@
   }
 
   function resetOnlineState() {
-    stopNetPolling();
     sendLeaveBestEffort();
+    stopNetPolling();
     net.role = 'offline';
+    net.useWebSocket = false;
     net.serverBase = '';
     net.roomId = '';
     net.token = '';
@@ -3183,6 +3214,16 @@
         if (snap) snapshots[String(p.id)] = snap;
       }
     });
+    if (net.ws && net.ws.readyState === 1) {
+      try {
+        net.ws.send(JSON.stringify({
+          type: 'host_sync',
+          started: true,
+          snapshots: snapshots
+        }));
+        return;
+      } catch (e) {}
+    }
     fetch(apiUrl('/api/room/host_sync'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -3276,7 +3317,12 @@
       dom.hostSetupFields.classList.add('hidden');
       dom.hostRoomInfo.classList.remove('hidden');
 
-      startHostPolling();
+      net.useWebSocket = Boolean(data.ws && typeof WebSocket !== 'undefined');
+      if (net.useWebSocket) {
+        connectRoomWebSocket('host');
+      } else {
+        startHostPolling();
+      }
     } catch (err) {
       alert(usePublic
         ? '连接公网联机服务器失败，请检查网络或确认 hanafuda.cosinite.top 已部署生效。'
@@ -3303,6 +3349,121 @@
     startMatch(true, seatCfg);
   }
 
+  function handleHostPollData(data) {
+    if (!data || net.role !== 'host') return;
+    if (data.guests) {
+      net.guestSeats = data.guests;
+      if (!net.matchStarted) {
+        renderHostRoster(net.guestSeats);
+        const joinedCount = 1 + net.guestSeats.filter(function (g) { return g.joined && !g.left; }).length;
+        const maxP = data.maxPlayers || (net.onlineMode === 'hanaawase' ? 3 : 2);
+        dom.hostWaitStatus.textContent = '当前人数：' + joinedCount + ' / ' + maxP;
+
+        const missing = maxP - joinedCount;
+        if (net.allowAiFillOption && missing > 0) {
+          dom.btnHostStartAiFill.textContent = '补 ' + missing + ' 名 AI 立即开局';
+          dom.btnHostStartAiFill.classList.remove('hidden');
+        } else {
+          dom.btnHostStartAiFill.classList.add('hidden');
+        }
+
+        if (joinedCount >= maxP) {
+          dom.hostWaitStatus.textContent = '人数已齐，正在进入抽牌定庄…';
+          setTimeout(function () { launchOnlineMatchFromHost(false); }, 450);
+        }
+      } else {
+        net.guestSeats.forEach(function (g) {
+          if (g.joined && g.left) {
+            setTurnBanner(g.name + ' 已离开房间', false);
+          }
+        });
+      }
+    }
+    if (data.actions && data.actions.length > 0) {
+      data.actions.forEach(function (item) {
+        if (item.id > net.lastActionId) {
+          net.lastActionId = item.id;
+          processGuestActionOnHost(item.seatId, item.action);
+        }
+      });
+    }
+  }
+
+  function handleGuestStateData(data) {
+    if (!data || net.role !== 'guest') return;
+    if (data.hostLeft) {
+      setTurnBanner(net.hostName + ' 已解散房间', false);
+      stopNetPolling();
+      return;
+    }
+    if (!net.guestLatestSnapshot && data.roster) {
+      const joined = data.roster.filter(function (r) { return r.joined; }).length;
+      setTurnBanner('已入座（' + joined + '/' + data.maxPlayers + ' 人），等待房主开局…', false);
+    }
+    if (data.snapshot && data.seq > net.lastGuestSeq) {
+      net.lastGuestSeq = data.seq;
+      net.guestLatestSnapshot = data.snapshot;
+      renderGuestSnapshot(data.snapshot);
+    }
+  }
+
+  function connectRoomWebSocket(role) {
+    closeNetWebSocket();
+    if (net.role !== role || !net.roomId || !net.token) return;
+    const url = wsUrl('/api/room/ws?room=' + encodeURIComponent(net.roomId)
+      + '&role=' + encodeURIComponent(role)
+      + '&token=' + encodeURIComponent(net.token));
+    let sock;
+    try {
+      sock = new WebSocket(url);
+    } catch (e) {
+      if (role === 'host') startHostPolling();
+      else startGuestPolling();
+      return;
+    }
+    net.ws = sock;
+
+    sock.onopen = function () {
+      if (net.ws !== sock) return;
+      if (net.wsPingTimer) clearInterval(net.wsPingTimer);
+      net.wsPingTimer = setInterval(function () {
+        if (net.ws === sock && sock.readyState === 1) {
+          try { sock.send(JSON.stringify({ type: 'ping' })); } catch (e) {}
+        }
+      }, 25000);
+      if (role === 'host' && net.matchStarted) {
+        pushHostSync();
+      }
+    };
+
+    sock.onmessage = function (evt) {
+      if (net.ws !== sock) return;
+      let msg;
+      try { msg = JSON.parse(evt.data); } catch (e) { return; }
+      if (!msg) return;
+      if (role === 'host') {
+        if (msg.type === 'host_state' || msg.type === 'host_actions') {
+          handleHostPollData(msg);
+        }
+      } else if (role === 'guest') {
+        if (msg.type === 'guest_state') {
+          handleGuestStateData(msg);
+        }
+      }
+    };
+
+    sock.onclose = function () {
+      if (net.ws !== sock) return;
+      net.ws = null;
+      if (net.wsPingTimer) { clearInterval(net.wsPingTimer); net.wsPingTimer = null; }
+      if (net.role === role && net.useWebSocket) {
+        net.wsReconnectTimer = setTimeout(function () {
+          if (net.role === role && net.useWebSocket) connectRoomWebSocket(role);
+        }, 1500);
+      }
+    };
+  }
+
   function startHostPolling() {
     stopNetPolling();
 
@@ -3315,45 +3476,7 @@
         const res = await fetch(url);
         const data = await res.json();
         if (!data.ok) return;
-
-        net.guestSeats = data.guests || [];
-
-        if (!net.matchStarted) {
-          renderHostRoster(net.guestSeats);
-          const joinedCount = 1 + net.guestSeats.filter(function (g) { return g.joined && !g.left; }).length;
-          const maxP = data.maxPlayers || 2;
-          dom.hostWaitStatus.textContent = '当前人数：' + joinedCount + ' / ' + maxP;
-
-          const missing = maxP - joinedCount;
-          if (net.allowAiFillOption && missing > 0) {
-            dom.btnHostStartAiFill.textContent = '补 ' + missing + ' 名 AI 立即开局';
-            dom.btnHostStartAiFill.classList.remove('hidden');
-          } else {
-            dom.btnHostStartAiFill.classList.add('hidden');
-          }
-
-          if (joinedCount >= maxP) {
-            dom.hostWaitStatus.textContent = '人数已齐，正在进入抽牌定庄…';
-            setTimeout(function () { launchOnlineMatchFromHost(false); }, 450);
-          }
-          return;
-        }
-
-        // In-match: notify if a human guest left
-        net.guestSeats.forEach(function (g) {
-          if (g.joined && g.left) {
-            setTurnBanner(g.name + ' 已离开房间', false);
-          }
-        });
-
-        if (data.actions && data.actions.length > 0) {
-          data.actions.forEach(function (item) {
-            if (item.id > net.lastActionId) {
-              net.lastActionId = item.id;
-              processGuestActionOnHost(item.seatId, item.action);
-            }
-          });
-        }
+        handleHostPollData(data);
       } catch (e) {}
     }, 280);
   }
@@ -3463,7 +3586,12 @@
       if (dom.btnQuickChat) dom.btnQuickChat.classList.remove('hidden');
       setTurnBanner('已加入房间，等待房主开局…', false);
 
-      startGuestPolling();
+      net.useWebSocket = Boolean(data.ws && typeof WebSocket !== 'undefined');
+      if (net.useWebSocket) {
+        connectRoomWebSocket('guest');
+      } else {
+        startGuestPolling();
+      }
     } catch (err) {
       dom.joinErrorMsg.textContent = '连接房主服务器失败，请检查地址与 HTTPS/穿透设置：' + err.message;
       dom.joinErrorMsg.classList.remove('hidden');
@@ -3485,26 +3613,19 @@
           stopNetPolling();
           return;
         }
-        if (data.hostLeft) {
-          setTurnBanner(net.hostName + ' 已解散房间', false);
-          stopNetPolling();
-          return;
-        }
-        if (!net.guestLatestSnapshot && data.roster) {
-          const joined = data.roster.filter(function (r) { return r.joined; }).length;
-          setTurnBanner('已入座（' + joined + '/' + data.maxPlayers + ' 人），等待房主开局…', false);
-        }
-        if (data.snapshot && data.seq > net.lastGuestSeq) {
-          net.lastGuestSeq = data.seq;
-          net.guestLatestSnapshot = data.snapshot;
-          renderGuestSnapshot(data.snapshot);
-        }
+        handleGuestStateData(data);
       } catch (e) {}
     }, 260);
   }
 
   function sendGuestAction(action) {
     if (net.role !== 'guest') return;
+    if (net.ws && net.ws.readyState === 1) {
+      try {
+        net.ws.send(JSON.stringify({ type: 'action', action: action }));
+        return;
+      } catch (e) {}
+    }
     fetch(apiUrl('/api/room/action'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
