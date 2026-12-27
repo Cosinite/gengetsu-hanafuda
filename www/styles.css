@@ -3675,13 +3675,13 @@ html, body {
     align-self: center;
   }
 
-  /* Center Zone: Deck vertically centered on the LEFT of the 6x2 Field (docked closely above Player Zone) */
+  /* Center Zone: Deck + 6x2 Field centered together vertically & horizontally */
   .center-zone {
     flex-direction: row;
-    align-items: flex-end;
+    align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 0 0 2px;
+    padding: 0;
     min-height: 0;
   }
 
@@ -3691,7 +3691,7 @@ html, body {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    align-self: flex-end;
+    align-self: center;
     padding-bottom: 0;
   }
 

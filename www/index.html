@@ -245,6 +245,14 @@
           </div>
 
           <div class="form-row">
+            <label>联机服务器</label>
+            <div class="segmented" id="online-server-selector">
+              <button type="button" data-server="public" class="selected">公网中转（免穿透）</button>
+              <button type="button" data-server="local">本地局域网（仅 PC）</button>
+            </div>
+          </div>
+
+          <div class="form-row">
             <label>AI 补位</label>
             <div class="segmented" id="online-aifill-selector">
               <button type="button" data-aifill="on" class="selected">允许 AI 补位</button>
@@ -275,14 +283,14 @@
           <div id="host-roster" class="roster-list"></div>
 
           <div class="link-box">
-            <span class="link-box-label">局域网直连链接（同一 Wi-Fi / 局域网）</span>
+            <span id="host-link-label" class="link-box-label">好友直连链接（浏览器打开即加入）</span>
             <div class="link-copy-row">
               <input id="host-lan-url" type="text" readonly />
               <button id="btn-copy-lan-url" class="btn-ghost btn-sm" type="button">复制</button>
             </div>
           </div>
 
-          <div class="tunnel-tip">
+          <div id="host-tunnel-tip" class="tunnel-tip">
             <strong>内网穿透联机方法：</strong>
             用 TCP 隧道映射本机端口 <code id="host-port-code">18499</code>（SakuraFrp 请开启「自动 HTTPS」），将 <code>https://穿透域名:端口/?room=<span id="host-tunnel-room">----</span></code> 发给好友，浏览器打开即可加入。
           </div>
@@ -304,8 +312,8 @@
           <input id="input-guest-name" type="text" maxlength="12" value="客机" />
         </div>
         <div class="form-row">
-          <label for="input-server-url">房主地址（通过分享链接打开请留空）</label>
-          <input id="input-server-url" type="text" placeholder="例如 https://你的穿透域名:端口 或 http://192.168.1.10:18499" />
+          <label for="input-server-url">房主地址（公网中转房间留空即可）</label>
+          <input id="input-server-url" type="text" placeholder="留空默认连接公网中转；局域网/穿透请填 http://..." />
         </div>
         <div class="form-row">
           <label for="input-room-code">4 位房间号</label>

@@ -75,7 +75,10 @@
     onlineHostPane: document.getElementById('online-host-pane'),
     onlineJoinPane: document.getElementById('online-join-pane'),
     onlineModeButtons: document.querySelectorAll('#online-mode-selector button'),
+    onlineServerButtons: document.querySelectorAll('#online-server-selector button'),
     onlineAiFillButtons: document.querySelectorAll('#online-aifill-selector button'),
+    hostLinkLabel: document.getElementById('host-link-label'),
+    hostTunnelTip: document.getElementById('host-tunnel-tip'),
     hostSetupFields: document.getElementById('host-setup-fields'),
     inputHostName: document.getElementById('input-host-name'),
     btnCreateRoom: document.getElementById('btn-create-room'),
@@ -632,6 +635,7 @@
     role: 'offline',          // 'offline' | 'host' | 'guest'
     onlineMode: initial.mode, // 'koikoi' | 'hanaawase'
     allowAiFillOption: true,
+    serverMode: 'public', // 'public' (Cloudflare relay) | 'local' (PC LAN server)
     serverBase: '',
     roomId: '',
     token: '',
@@ -3205,11 +3209,26 @@
     dom.hostRoster.innerHTML = html;
   }
 
+  const PUBLIC_RELAY_URL = 'https://hanafuda.cosinite.top';
+
+  function resolveDefaultRelayBase() {
+    try {
+      const origin = window.location.origin || '';
+      if (origin === PUBLIC_RELAY_URL) return '';
+      // If user opened directly from a non-localhost web/FRP share link with ?room=, use same origin
+      const host = window.location.hostname || '';
+      const isLocalShell = !host || host === 'localhost' || host === '127.0.0.1' || window.location.protocol === 'file:';
+      if (!isLocalShell && new URLSearchParams(window.location.search).get('room')) return '';
+    } catch (e) {}
+    return PUBLIC_RELAY_URL;
+  }
+
   async function hostCreateRoom() {
     net.hostName = dom.inputHostName.value.trim() || '房主';
-    net.serverBase = '';
+    const usePublic = net.serverMode !== 'local';
+    net.serverBase = usePublic ? (window.location.origin === PUBLIC_RELAY_URL ? '' : PUBLIC_RELAY_URL) : '';
     try {
-      const res = await fetch('/api/room/create', {
+      const res = await fetch(apiUrl('/api/room/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hostName: net.hostName, mode: net.onlineMode })
@@ -3225,14 +3244,23 @@
       net.matchStarted = false;
       net.guestSeats = [];
 
-      const lanHost = (data.lanIps && data.lanIps.length > 0) ? data.lanIps[0] : '127.0.0.1';
-      const lanUrl = 'http://' + lanHost + ':' + data.port + '/?room=' + data.roomId;
+      let shareUrl;
+      if (usePublic || data.relay) {
+        shareUrl = PUBLIC_RELAY_URL + '/?room=' + data.roomId;
+        if (dom.hostLinkLabel) dom.hostLinkLabel.textContent = '好友直连链接（公网免穿透，手机/电脑均可加入）';
+        if (dom.hostTunnelTip) dom.hostTunnelTip.classList.add('hidden');
+      } else {
+        const lanHost = (data.lanIps && data.lanIps.length > 0) ? data.lanIps[0] : '127.0.0.1';
+        shareUrl = 'http://' + lanHost + ':' + data.port + '/?room=' + data.roomId;
+        if (dom.hostLinkLabel) dom.hostLinkLabel.textContent = '局域网直连链接（同一 Wi-Fi / 局域网）';
+        if (dom.hostTunnelTip) dom.hostTunnelTip.classList.remove('hidden');
+        dom.hostPortCode.textContent = String(data.port);
+        dom.hostTunnelRoom.textContent = data.roomId;
+      }
 
       dom.hostRoomModeTag.textContent = (MODE_LABELS[net.onlineMode] || '来来') + ' · ' + (net.onlineMode === 'hanaawase' ? '3人' : '2人');
       dom.hostRoomCode.textContent = data.roomId;
-      dom.hostLanUrl.value = lanUrl;
-      dom.hostPortCode.textContent = String(data.port);
-      dom.hostTunnelRoom.textContent = data.roomId;
+      dom.hostLanUrl.value = shareUrl;
       dom.hostWaitStatus.textContent = net.onlineMode === 'hanaawase'
         ? '等待好友加入房间（1/3）…'
         : '等待好友加入房间（1/2）…';
@@ -3250,7 +3278,9 @@
 
       startHostPolling();
     } catch (err) {
-      alert('当前环境无法作为房主创建房间（Android 客户端请切到「加入房间」输入 PC 房主地址联机；PC 端请使用桌面程序启动）。');
+      alert(usePublic
+        ? '连接公网联机服务器失败，请检查网络或确认 hanafuda.cosinite.top 已部署生效。'
+        : '当前环境无法开启本地局域网房主服务（手机端请选择「公网中转」，PC 端请使用桌面程序启动）。');
     }
   }
 
@@ -3392,7 +3422,7 @@
       return;
     }
 
-    net.serverBase = serverUrl;
+    net.serverBase = serverUrl || resolveDefaultRelayBase();
     try {
       const res = await fetch(apiUrl('/api/room/join'), {
         method: 'POST',
@@ -4194,6 +4224,15 @@
       net.onlineMode = btn.dataset.omode;
       dom.onlineModeButtons.forEach(function (b) {
         b.classList.toggle('selected', b.dataset.omode === net.onlineMode);
+      });
+    });
+  });
+
+  dom.onlineServerButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      net.serverMode = btn.dataset.server === 'local' ? 'local' : 'public';
+      dom.onlineServerButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.server === net.serverMode);
       });
     });
   });
