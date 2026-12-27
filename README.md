@@ -20,4 +20,5 @@
 - **开发**：Gemini
 - **策划 / 驾驶员**：Cosinite / 余弦
 - **牌面矢量素材出处**：基于 Wikimedia Commons 开源花札矢量图（`Category:SVG Hanafuda`，原作者 Louie Mantia 等，采用 **CC BY-SA 4.0** 协议）进行配色与红/黑牌背适配。
+- **1902 明治古版牌面出处**：京都赤田製古版花札，`Source gallica.bnf.fr / Bibliothèque nationale de France`（馆藏编号 `ark:/12148/btv1b105093472`，非商业免费使用）。
 - **规则参考**：《新しい花札入門（入門編）》等日本传统花札资料。
