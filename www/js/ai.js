@@ -208,15 +208,15 @@
   }
 
   function simulateKoiKoiGain(ownCaptured, oppCapturedAll, gainedCards, ruleOpts) {
-    if (!global.HanafudaRules || !global.HanafudaRules.evaluateKoiKoi) return 0;
+    if (!global.HanafudaRules || !global.HanafudaRules.evaluateKoiKoiYaku) return 0;
     const allCap = ownCaptured.slice();
     oppCapturedAll.forEach(function (arr) {
       for (let i = 0; i < arr.length; i++) allCap.push(arr[i]);
     });
-    const before = global.HanafudaRules.evaluateKoiKoi(ownCaptured, ruleOpts, allCap).totalBase;
+    const before = global.HanafudaRules.evaluateKoiKoiYaku(ownCaptured, ruleOpts, allCap).totalBase;
     const nextOwn = ownCaptured.concat(gainedCards);
     const nextAll = allCap.concat(gainedCards);
-    const after = global.HanafudaRules.evaluateKoiKoi(nextOwn, ruleOpts, nextAll).totalBase;
+    const after = global.HanafudaRules.evaluateKoiKoiYaku(nextOwn, ruleOpts, nextAll).totalBase;
     return Math.max(0, after - before);
   }
 
@@ -322,11 +322,20 @@
         const hc = aiHand[i];
         const ms = field.filter(function (f) { return f.month === hc.month; });
         if (ms.length === 0) continue;
-        const gained = ms.length === 3 ? [hc].concat(ms) : [hc, ms[0]];
-        const g = simulateKoiKoiGain(ownCaptured, [oppCaptured || []], gained, opts);
-        if (g > 0) {
-          hasGuaranteedUpgrade = true;
-          if (g > maxImmediateGain) maxImmediateGain = g;
+        if (ms.length === 3) {
+          const g = simulateKoiKoiGain(ownCaptured, [oppCaptured || []], [hc].concat(ms), opts);
+          if (g > 0) {
+            hasGuaranteedUpgrade = true;
+            if (g > maxImmediateGain) maxImmediateGain = g;
+          }
+        } else {
+          for (let j = 0; j < ms.length; j++) {
+            const g = simulateKoiKoiGain(ownCaptured, [oppCaptured || []], [hc, ms[j]], opts);
+            if (g > 0) {
+              hasGuaranteedUpgrade = true;
+              if (g > maxImmediateGain) maxImmediateGain = g;
+            }
+          }
         }
       }
     }

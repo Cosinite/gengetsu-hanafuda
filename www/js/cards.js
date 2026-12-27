@@ -117,11 +117,18 @@
     return (document.body && document.body.dataset.deckColor === 'red') ? 'red' : 'black';
   }
 
+  function getActiveCardFace() {
+    return (document.body && document.body.dataset.cardFace === 'bnf1902') ? 'bnf1902' : 'classic';
+  }
+
   function getCardImagePath(cardId, deckColor) {
     if (cardId === 'back' && customBackDataUrl) {
       return customBackDataUrl;
     }
     const color = (deckColor === 'red' || deckColor === 'black') ? deckColor : getActiveDeckColor();
+    if (getActiveCardFace() === 'bnf1902') {
+      return 'assets/cards/bnf1902/' + color + '/' + cardId + '.webp';
+    }
     return 'assets/cards/' + color + '/' + cardId + '.svg';
   }
 
@@ -147,7 +154,8 @@
         type: c.type,
         tags: c.tags.slice(),
         name: c.name,
-        hanaPts: c.hanaPts
+        hanaPts: c.hanaPts,
+        upsideDown: Math.random() < 0.5
       };
     });
   }
@@ -180,6 +188,9 @@
     } else if (card) {
       el.dataset.cardId = card.id;
       el.dataset.month = String(card.month);
+      if (card.upsideDown && !opts.upright) {
+        el.classList.add('upside-down');
+      }
       img.dataset.cardImgId = card.id;
       img.src = getCardImagePath(card.id);
       img.alt = card.name;

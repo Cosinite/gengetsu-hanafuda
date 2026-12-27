@@ -134,8 +134,10 @@
     tutorialContent: document.getElementById('tutorial-content'),
     stabAbout: document.getElementById('stab-about'),
     themeButtons: document.querySelectorAll('#theme-selector button'),
+    cardFaceButtons: document.querySelectorAll('#card-face-selector button'),
     deckColorButtons: document.querySelectorAll('#deck-color-selector button'),
     highlightButtons: document.querySelectorAll('#highlight-selector button'),
+    randomFlipButtons: document.querySelectorAll('#random-flip-selector button'),
     soundButtons: document.querySelectorAll('#sound-selector button'),
     bgmButtons: document.querySelectorAll('#bgm-selector button'),
     orientationPrefRow: document.getElementById('orientation-pref-row'),
@@ -515,9 +517,11 @@
       totalRounds: 6,
       scoringMode: 'accumulate',
       tableTheme: 'felt',
+      cardFaceStyle: 'classic', // 'classic' | 'bnf1902'
       deckColorMode: 'alternate', // 'alternate' | 'red' | 'black'
       handLayout: 'single', // 'single' | 'grid44' (portrait mobile)
       highlightPlayable: false,
+      randomFlipCards: false,
       soundEnabled: true,
       bgmEnabled: false,
       rules: Rules.mergeRuleOpts()
@@ -533,9 +537,11 @@
         totalRounds: [3, 6, 12].indexOf(parsed.totalRounds) >= 0 ? parsed.totalRounds : 6,
         scoringMode: parsed.scoringMode === 'chips' ? 'chips' : 'accumulate',
         tableTheme: ['felt', 'tatami', 'lacquer', 'indigo'].indexOf(parsed.tableTheme) >= 0 ? parsed.tableTheme : 'felt',
+        cardFaceStyle: parsed.cardFaceStyle === 'bnf1902' ? 'bnf1902' : 'classic',
         deckColorMode: ['alternate', 'red', 'black'].indexOf(parsed.deckColorMode) >= 0 ? parsed.deckColorMode : 'alternate',
         handLayout: parsed.handLayout === 'grid44' ? 'grid44' : 'single',
         highlightPlayable: Boolean(parsed.highlightPlayable),
+        randomFlipCards: Boolean(parsed.randomFlipCards),
         soundEnabled: parsed.soundEnabled !== false,
         bgmEnabled: Boolean(parsed.bgmEnabled),
         rules: Rules.mergeRuleOpts(parsed.rules)
@@ -552,9 +558,11 @@
         totalRounds: state.totalRounds,
         scoringMode: state.scoringMode,
         tableTheme: state.tableTheme,
+        cardFaceStyle: state.cardFaceStyle,
         deckColorMode: state.deckColorMode,
         handLayout: state.handLayout,
         highlightPlayable: state.highlightPlayable,
+        randomFlipCards: state.randomFlipCards,
         soundEnabled: state.soundEnabled,
         bgmEnabled: state.bgmEnabled,
         rules: state.ruleOpts
@@ -569,9 +577,11 @@
     totalRounds: initial.totalRounds,
     scoringMode: initial.scoringMode,
     tableTheme: initial.tableTheme,
+    cardFaceStyle: initial.cardFaceStyle,
     deckColorMode: initial.deckColorMode,
     handLayout: initial.handLayout,
     highlightPlayable: initial.highlightPlayable,
+    randomFlipCards: initial.randomFlipCards,
     soundEnabled: initial.soundEnabled,
     bgmEnabled: initial.bgmEnabled,
     ruleOpts: initial.rules,
@@ -747,6 +757,22 @@
     return (state.currentRound % 2 === 1) ? 'red' : 'black';
   }
 
+  function applyCardFaceStyle(style) {
+    if (style && ['classic', 'bnf1902'].indexOf(style) >= 0) {
+      state.cardFaceStyle = style;
+      saveSettings();
+    }
+    document.body.dataset.cardFace = state.cardFaceStyle === 'bnf1902' ? 'bnf1902' : 'classic';
+    if (global.HanafudaCards && typeof global.HanafudaCards.refreshDeckImages === 'function') {
+      global.HanafudaCards.refreshDeckImages();
+    }
+    if (dom.cardFaceButtons) {
+      dom.cardFaceButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.cardface === state.cardFaceStyle);
+      });
+    }
+  }
+
   function applyHandLayout(layout) {
     if (layout && ['single', 'grid44'].indexOf(layout) >= 0) {
       state.handLayout = layout;
@@ -780,11 +806,27 @@
     }
   }
 
+  function applyRandomFlip(enabled) {
+    state.randomFlipCards = Boolean(enabled);
+    document.body.dataset.randomFlip = state.randomFlipCards ? 'on' : 'off';
+    if (dom.randomFlipButtons) {
+      dom.randomFlipButtons.forEach(function (b) {
+        b.classList.toggle('selected', (b.dataset.randflip === 'on') === state.randomFlipCards);
+      });
+    }
+    saveSettings();
+  }
+
   function applyHighlight(enabled) {
     state.highlightPlayable = Boolean(enabled);
     dom.highlightButtons.forEach(function (b) {
       b.classList.toggle('selected', (b.dataset.highlight === 'on') === state.highlightPlayable);
     });
+    if (dom.randomFlipButtons) {
+      dom.randomFlipButtons.forEach(function (b) {
+        b.classList.toggle('selected', (b.dataset.randflip === 'on') === state.randomFlipCards);
+      });
+    }
     saveSettings();
 
     // Immediately reflect on live tabletop (offline, Host, OR Guest!)
@@ -988,6 +1030,11 @@
     dom.highlightButtons.forEach(function (b) {
       b.classList.toggle('selected', (b.dataset.highlight === 'on') === state.highlightPlayable);
     });
+    if (dom.randomFlipButtons) {
+      dom.randomFlipButtons.forEach(function (b) {
+        b.classList.toggle('selected', (b.dataset.randflip === 'on') === state.randomFlipCards);
+      });
+    }
     updateScoringHint();
   }
 
@@ -2659,7 +2706,7 @@
       groupEl.className = 'cap-group';
       if (groups[key].length >= 7) groupEl.classList.add('dense');
       groups[key].forEach(function (card) {
-        const cardEl = Cards.renderCardElement(card);
+        const cardEl = Cards.renderCardElement(card, { upright: true });
         cardEl.title = card.name;
         groupEl.appendChild(cardEl);
       });
@@ -2684,11 +2731,21 @@
 
     if (mode !== 'koikoi' && capturedCards && capturedCards.length > 0) {
       const pts = mode === 'roppyakken'
-        ? capturedCards.reduce(function (acc, c) { return acc + Rules.getRoppyakkenCardPoints(c); }, 0)
-        : capturedCards.reduce(function (acc, c) { return acc + (c.points || 0); }, 0);
+        ? capturedCards.reduce(function (acc, c) { return acc + Rules.getRoppyakkenCardPts(c); }, 0)
+        : capturedCards.reduce(function (acc, c) { return acc + (c.hanaPts || 0); }, 0);
       capEl.title = '当前已取札点：' + pts + ' 点';
     } else {
       capEl.removeAttribute('title');
+    }
+
+    // Auto-switch opponent captured pile to vertical layout if horizontal content overflows its box
+    if (capEl.classList.contains('opponent-captured')) {
+      capEl.classList.remove('is-vertical-cap');
+      requestAnimationFrame(function () {
+        if (capEl.clientWidth > 0 && capEl.scrollWidth > capEl.clientWidth + 4) {
+          capEl.classList.add('is-vertical-cap');
+        }
+      });
     }
   }
 
@@ -3631,6 +3688,11 @@
     dom.themeButtons.forEach(function (b) {
       b.classList.toggle('selected', b.dataset.theme === state.tableTheme);
     });
+    if (dom.cardFaceButtons) {
+      dom.cardFaceButtons.forEach(function (b) {
+        b.classList.toggle('selected', b.dataset.cardface === state.cardFaceStyle);
+      });
+    }
     dom.deckColorButtons.forEach(function (b) {
       b.classList.toggle('selected', b.dataset.deckcolor === state.deckColorMode);
     });
@@ -3642,6 +3704,11 @@
     dom.highlightButtons.forEach(function (b) {
       b.classList.toggle('selected', (b.dataset.highlight === 'on') === state.highlightPlayable);
     });
+    if (dom.randomFlipButtons) {
+      dom.randomFlipButtons.forEach(function (b) {
+        b.classList.toggle('selected', (b.dataset.randflip === 'on') === state.randomFlipCards);
+      });
+    }
     dom.soundButtons.forEach(function (b) {
       b.classList.toggle('selected', (b.dataset.sound === 'on') === state.soundEnabled);
     });
@@ -4148,6 +4215,12 @@
     btn.addEventListener('click', function () { applyTheme(btn.dataset.theme); });
   });
 
+  if (dom.cardFaceButtons) {
+    dom.cardFaceButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () { applyCardFaceStyle(btn.dataset.cardface); });
+    });
+  }
+
   dom.deckColorButtons.forEach(function (btn) {
     btn.addEventListener('click', function () { applyDeckColor(btn.dataset.deckcolor); });
   });
@@ -4155,6 +4228,12 @@
   dom.highlightButtons.forEach(function (btn) {
     btn.addEventListener('click', function () { applyHighlight(btn.dataset.highlight === 'on'); });
   });
+
+  if (dom.randomFlipButtons) {
+    dom.randomFlipButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () { applyRandomFlip(btn.dataset.randflip === 'on'); });
+    });
+  }
 
   dom.soundButtons.forEach(function (btn) {
     btn.addEventListener('click', function () { applySound(btn.dataset.sound === 'on'); });
@@ -4522,7 +4601,9 @@
     }
   }, 4000);
 
+  applyCardFaceStyle();
   applyHandLayout();
+  applyRandomFlip(state.randomFlipCards);
   syncMenuUI();
   checkAutoJoinFromURL();
 })(window);
