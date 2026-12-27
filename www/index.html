@@ -464,7 +464,7 @@
         <div class="pref-row hidden" id="orientation-pref-row">
           <div class="toggle-text">
             <strong>屏幕方向（移动端）</strong>
-            <span>默认竖屏，切换横屏后 5 秒内未确认将自动切回竖屏</span>
+            <span>默认竖屏；横屏模式仅适配平板（Pad），切换后 5 秒内未确认将自动切回竖屏</span>
           </div>
           <div class="segmented" id="orientation-selector">
             <button type="button" data-orient="portrait" class="selected">竖屏</button>
@@ -746,7 +746,7 @@
   <div id="orientation-confirm-modal" class="modal-backdrop hidden">
     <div class="modal-box exit-confirm-box">
       <h2 class="modal-title">确认屏幕方向</h2>
-      <p id="orientation-confirm-desc" class="exit-confirm-desc">已切换为横屏模式，是否保留？（5 秒后自动切回竖屏）</p>
+      <p id="orientation-confirm-desc" class="exit-confirm-desc">已切换为横屏模式（仅适配平板 / Pad），是否保留？（5 秒后自动切回竖屏）</p>
       <div class="modal-footer">
         <button id="btn-orient-revert" class="btn-ghost" type="button">恢复竖屏</button>
         <button id="btn-orient-confirm" class="btn-primary" type="button">确定保留 (5s)</button>
