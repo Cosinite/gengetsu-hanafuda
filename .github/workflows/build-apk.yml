@@ -57,12 +57,12 @@ jobs:
           rm -f android/app/src/main/res/drawable/ic_launcher_foreground.xml \
                 android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml \
                 android/app/src/main/res/drawable/ic_launcher_background.xml
-          # Set adaptive icon background color to lacquer dark (#181512)
+          # Set adaptive icon background color to borderless vermilion (#b83227)
           mkdir -p android/app/src/main/res/values android/app/src/main/res/mipmap-anydpi-v26
           cat > android/app/src/main/res/values/ic_launcher_background.xml << 'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <color name="ic_launcher_background">#181512</color>
+              <color name="ic_launcher_background">#b83227</color>
           </resources>
           EOF
           # Explicitly point Android 8+ adaptive icons to our crescent-moon mipmap foreground!
