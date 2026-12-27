@@ -4647,6 +4647,18 @@
     });
   })();
 
+  // Show Windows/Android download links ONLY when opened on the web (hide inside native EXE / Android APK)
+  (function initWebDownloadBar() {
+    const bar = document.getElementById('menu-download-bar');
+    if (!bar) return;
+    const isNativeAndroid = Boolean(window.AndroidOrientation || (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()));
+    const host = (window.location && window.location.hostname) || '';
+    const isLocalDesktop = host === '127.0.0.1' || host === 'localhost' || window.location.protocol === 'file:';
+    if (!isNativeAndroid && !isLocalDesktop) {
+      bar.classList.remove('hidden');
+    }
+  })();
+
   // Global subtle UI click sound for buttons (menus, tabs, settings, dialogs)
   document.addEventListener('click', function (e) {
     const btn = e.target && e.target.closest ? e.target.closest('button') : null;
