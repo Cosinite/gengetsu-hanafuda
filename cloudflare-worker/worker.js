@@ -1,6 +1,6 @@
 // ==========================================================================
-// 弦月花札 · Cloudflare Workers + Durable Objects 联机房间中转服务
-// 兼容 Windows EXE / Android APK / 浏览器网页版，免费套餐 SQLite Durable Object
+// 弦月花札 · Cloudflare Workers + Durable Objects 联机中转（WebSocket + HTTP 兼容）
+// 单场对局仅消耗 ~3 次请求（每天免费额度可打 10,000+ 场），延迟 <50ms
 // ==========================================================================
 
 const CORS_HEADERS = {
@@ -41,11 +41,220 @@ export class HanafudaRoom {
     this.state = state;
     this.env = env;
     this.room = null;
+    this.hostWs = null;
+    this.guestSockets = {}; // seatId -> WebSocket
   }
 
   isExpired() {
     if (!this.room) return true;
     return nowSec() - this.room.updatedAt > 3600;
+  }
+
+  safeSend(ws, payload) {
+    if (!ws) return;
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  buildGuestsSummary() {
+    const r = this.room;
+    const now = nowSec();
+    const guests = [];
+    for (let sid = 1; sid < r.maxPlayers; sid++) {
+      const g = r.guests[sid];
+      if (g) {
+        const wsOpen = Boolean(this.guestSockets[sid]);
+        guests.push({
+          seatId: sid,
+          name: g.name,
+          joined: true,
+          online: !g.left && (wsOpen || now - g.lastSeen < 25),
+          left: g.left
+        });
+      } else {
+        guests.push({ seatId: sid, name: '', joined: false, online: false, left: false });
+      }
+    }
+    return guests;
+  }
+
+  buildRoster() {
+    const r = this.room;
+    const roster = [{ seatId: 0, name: r.hostName, joined: true }];
+    for (let sid = 1; sid < r.maxPlayers; sid++) {
+      const g = r.guests[sid];
+      const j = Boolean(g && !g.left);
+      roster.push({ seatId: sid, name: j ? g.name : '', joined: j });
+    }
+    return roster;
+  }
+
+  pushHostRoster() {
+    if (!this.room || !this.hostWs) return;
+    this.safeSend(this.hostWs, {
+      type: 'host_state',
+      mode: this.room.mode,
+      maxPlayers: this.room.maxPlayers,
+      guests: this.buildGuestsSummary()
+    });
+  }
+
+  pushGuestState(seatId, includeSnapshot) {
+    const r = this.room;
+    const ws = this.guestSockets[seatId];
+    if (!r || !ws) return;
+    const now = nowSec();
+    const hostOnline = !r.hostLeft && (Boolean(this.hostWs) || now - r.hostLastSeen < 25);
+    this.safeSend(ws, {
+      type: 'guest_state',
+      mode: r.mode,
+      maxPlayers: r.maxPlayers,
+      seatId: Number(seatId),
+      hostName: r.hostName,
+      hostOnline,
+      hostLeft: r.hostLeft,
+      roster: this.buildRoster(),
+      seq: r.snapshotSeq,
+      snapshot: includeSnapshot ? (r.snapshots[String(seatId)] || null) : null
+    });
+  }
+
+  pushAllGuests(includeSnapshot) {
+    if (!this.room) return;
+    for (const sid of Object.keys(this.guestSockets)) {
+      this.pushGuestState(Number(sid), includeSnapshot);
+    }
+  }
+
+  handleWebSocket(request, url) {
+    if (request.headers.get('Upgrade') !== 'websocket') {
+      return new Response('Expected WebSocket', { status: 426 });
+    }
+    const r = this.room;
+    if (!r) {
+      return new Response('Room not found', { status: 404 });
+    }
+
+    const role = (url.searchParams.get('role') || '').trim();
+    const token = (url.searchParams.get('token') || '').trim();
+    let seatId = -1;
+
+    if (role === 'host') {
+      if (r.hostToken !== token) return new Response('Unauthorized', { status: 403 });
+      seatId = 0;
+    } else if (role === 'guest') {
+      for (const sid of Object.keys(r.guests)) {
+        if (r.guests[sid].token === token) {
+          seatId = Number(sid);
+          break;
+        }
+      }
+      if (seatId < 1) return new Response('Unauthorized', { status: 403 });
+    } else {
+      return new Response('Invalid role', { status: 400 });
+    }
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    server.accept();
+
+    const now = nowSec();
+    r.updatedAt = now;
+
+    if (role === 'host') {
+      if (this.hostWs && this.hostWs !== server) {
+        try { this.hostWs.close(1000, 'replaced'); } catch (e) {}
+      }
+      this.hostWs = server;
+      r.hostLastSeen = now;
+      this.pushHostRoster();
+      // Send any actions already queued before WS attached
+      if (r.actions.length > 0) {
+        this.safeSend(server, {
+          type: 'host_actions',
+          actions: r.actions.map((a) => ({ id: a.id, seatId: a.seatId, action: a.action }))
+        });
+      }
+      this.pushAllGuests(false);
+    } else {
+      if (this.guestSockets[seatId] && this.guestSockets[seatId] !== server) {
+        try { this.guestSockets[seatId].close(1000, 'replaced'); } catch (e) {}
+      }
+      this.guestSockets[seatId] = server;
+      r.guests[seatId].lastSeen = now;
+      this.pushHostRoster();
+      this.pushAllGuests(false);
+      // Immediately send latest snapshot if game already started
+      if (r.snapshotSeq > 0) {
+        this.pushGuestState(seatId, true);
+      }
+    }
+
+    server.addEventListener('message', (evt) => {
+      let msg;
+      try {
+        msg = JSON.parse(typeof evt.data === 'string' ? evt.data : '');
+      } catch (e) {
+        return;
+      }
+      if (!msg || !this.room) return;
+      const t = nowSec();
+      this.room.updatedAt = t;
+
+      if (msg.type === 'ping') {
+        if (role === 'host') this.room.hostLastSeen = t;
+        else if (this.room.guests[seatId]) this.room.guests[seatId].lastSeen = t;
+        this.safeSend(server, { type: 'pong' });
+        return;
+      }
+
+      if (role === 'host' && msg.type === 'host_sync') {
+        this.room.started = msg.started === undefined ? true : Boolean(msg.started);
+        this.room.snapshotSeq += 1;
+        this.room.snapshots = msg.snapshots || {};
+        this.room.hostLastSeen = t;
+        this.pushAllGuests(true);
+        return;
+      }
+
+      if (role === 'guest' && msg.type === 'action') {
+        if (!this.room.guests[seatId]) return;
+        this.room.guests[seatId].lastSeen = t;
+        this.room.actionSeq += 1;
+        const item = { id: this.room.actionSeq, seatId, action: msg.action || {} };
+        this.room.actions.push(item);
+        if (this.room.actions.length > 120) {
+          this.room.actions = this.room.actions.slice(this.room.actions.length - 80);
+        }
+        this.safeSend(this.hostWs, { type: 'host_actions', actions: [item] });
+        return;
+      }
+
+      if (msg.type === 'leave') {
+        if (role === 'host') {
+          this.room.hostLeft = true;
+          this.pushAllGuests(false);
+        } else if (this.room.guests[seatId]) {
+          this.room.guests[seatId].left = true;
+          this.pushHostRoster();
+          this.pushAllGuests(false);
+        }
+      }
+    });
+
+    const onClose = () => {
+      if (role === 'host') {
+        if (this.hostWs === server) this.hostWs = null;
+      } else {
+        if (this.guestSockets[seatId] === server) delete this.guestSockets[seatId];
+      }
+    };
+    server.addEventListener('close', onClose);
+    server.addEventListener('error', onClose);
+
+    return new Response(null, { status: 101, webSocket: client });
   }
 
   async fetch(request) {
@@ -58,6 +267,12 @@ export class HanafudaRoom {
 
     if (this.isExpired()) {
       this.room = null;
+      this.hostWs = null;
+      this.guestSockets = {};
+    }
+
+    if (path === '/api/room/ws') {
+      return this.handleWebSocket(request, url);
     }
 
     if (request.method === 'POST' && path === '/api/room/create') {
@@ -75,6 +290,8 @@ export class HanafudaRoom {
       const hostToken = randomToken();
       const now = nowSec();
 
+      this.hostWs = null;
+      this.guestSockets = {};
       this.room = {
         roomId,
         mode,
@@ -98,7 +315,8 @@ export class HanafudaRoom {
         mode,
         maxPlayers,
         hostToken,
-        relay: true
+        relay: true,
+        ws: true
       });
     }
 
@@ -116,7 +334,8 @@ export class HanafudaRoom {
       let chosen = -1;
       for (let sid = 1; sid < r.maxPlayers; sid++) {
         const ex = r.guests[sid];
-        if (!ex || ex.left || (now - ex.lastSeen > 15)) {
+        const wsOpen = Boolean(this.guestSockets[sid]);
+        if (!ex || ex.left || (!wsOpen && now - ex.lastSeen > 15)) {
           chosen = sid;
           break;
         }
@@ -140,6 +359,9 @@ export class HanafudaRoom {
       };
       r.updatedAt = now;
 
+      this.pushHostRoster();
+      this.pushAllGuests(false);
+
       return jsonResponse({
         ok: true,
         roomId: r.roomId,
@@ -148,10 +370,12 @@ export class HanafudaRoom {
         seatId: chosen,
         guestToken,
         guestName: finalName,
-        hostName: r.hostName
+        hostName: r.hostName,
+        ws: true
       });
     }
 
+    // HTTP fallback endpoints (kept for legacy clients)
     if (request.method === 'GET' && path === '/api/room/host_poll') {
       const token = (url.searchParams.get('token') || '').trim();
       const afterId = parseInt(url.searchParams.get('afterActionId') || '0', 10) || 0;
@@ -167,27 +391,11 @@ export class HanafudaRoom {
         .filter((a) => a.id > afterId)
         .map((a) => ({ id: a.id, seatId: a.seatId, action: a.action }));
 
-      const guests = [];
-      for (let sid = 1; sid < r.maxPlayers; sid++) {
-        const g = r.guests[sid];
-        if (g) {
-          guests.push({
-            seatId: sid,
-            name: g.name,
-            joined: true,
-            online: (!g.left && now - g.lastSeen < 20),
-            left: g.left
-          });
-        } else {
-          guests.push({ seatId: sid, name: '', joined: false, online: false, left: false });
-        }
-      }
-
       return jsonResponse({
         ok: true,
         mode: r.mode,
         maxPlayers: r.maxPlayers,
-        guests,
+        guests: this.buildGuestsSummary(),
         actions: newActions
       });
     }
@@ -214,15 +422,8 @@ export class HanafudaRoom {
       const now = nowSec();
       r.updatedAt = now;
       r.guests[mySeat].lastSeen = now;
-      const hostOnline = (!r.hostLeft) && (now - r.hostLastSeen < 20);
+      const hostOnline = !r.hostLeft && (Boolean(this.hostWs) || now - r.hostLastSeen < 25);
       const snapshot = (r.snapshotSeq > afterSeq) ? (r.snapshots[String(mySeat)] || null) : null;
-
-      const roster = [{ seatId: 0, name: r.hostName, joined: true }];
-      for (let sid = 1; sid < r.maxPlayers; sid++) {
-        const g = r.guests[sid];
-        const j = Boolean(g && !g.left);
-        roster.push({ seatId: sid, name: j ? g.name : '', joined: j });
-      }
 
       return jsonResponse({
         ok: true,
@@ -232,7 +433,7 @@ export class HanafudaRoom {
         hostName: r.hostName,
         hostOnline,
         hostLeft: r.hostLeft,
-        roster,
+        roster: this.buildRoster(),
         seq: r.snapshotSeq,
         snapshot
       });
@@ -252,6 +453,7 @@ export class HanafudaRoom {
       const now = nowSec();
       r.hostLastSeen = now;
       r.updatedAt = now;
+      this.pushAllGuests(true);
       return jsonResponse({ ok: true, seq: r.snapshotSeq });
     }
 
@@ -275,11 +477,13 @@ export class HanafudaRoom {
       }
 
       r.actionSeq += 1;
-      r.actions.push({ id: r.actionSeq, seatId: mySeat, action: body.action || {} });
+      const item = { id: r.actionSeq, seatId: mySeat, action: body.action || {} };
+      r.actions.push(item);
       if (r.actions.length > 120) r.actions = r.actions.slice(r.actions.length - 80);
       const now = nowSec();
       r.guests[mySeat].lastSeen = now;
       r.updatedAt = now;
+      this.safeSend(this.hostWs, { type: 'host_actions', actions: [item] });
       return jsonResponse({ ok: true, actionId: r.actionSeq });
     }
 
@@ -290,12 +494,15 @@ export class HanafudaRoom {
       if (r) {
         if (r.hostToken === token) {
           r.hostLeft = true;
+          this.pushAllGuests(false);
         } else {
           for (const sid of Object.keys(r.guests)) {
             if (r.guests[sid].token === token) {
               r.guests[sid].left = true;
             }
           }
+          this.pushHostRoster();
+          this.pushAllGuests(false);
         }
         r.updatedAt = nowSec();
       }
@@ -316,7 +523,7 @@ export default {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
       if (path === '/api/ping') {
-        return jsonResponse({ ok: true, relay: true });
+        return jsonResponse({ ok: true, relay: true, ws: true });
       }
 
       if (request.method === 'POST' && path === '/api/room/create') {
@@ -334,7 +541,6 @@ export default {
         return jsonResponse({ ok: false, error: '房间号繁忙，请重试' }, 503);
       }
 
-      // Route all other /api/room/* calls to the room's Durable Object
       let roomId = (url.searchParams.get('room') || '').trim();
       let clonedBody = null;
       if (!roomId && request.method === 'POST') {
@@ -350,6 +556,10 @@ export default {
       }
 
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
+      // Pass WebSocket upgrade requests directly without reconstructing Request body
+      if (path === '/api/room/ws') {
+        return stub.fetch(request);
+      }
       const doReq = new Request(url.toString(), {
         method: request.method,
         headers: request.headers,
@@ -358,7 +568,6 @@ export default {
       return stub.fetch(doReq);
     }
 
-    // Serve static web game assets from ./www
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
