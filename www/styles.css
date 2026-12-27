@@ -3085,21 +3085,87 @@ html, body {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Touch tap-to-expand captured piles (mirrors :hover on desktop) */
-.cap-group.touch-expanded {
-  z-index: 40;
-  background: rgba(14, 24, 18, 0.9);
+/* Touch long-press + drag magnifier (top-level fixed portal — never clipped by opponent seat boxes!) */
+.cap-loupe {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(16, 13, 11, 0.94);
+  border: 1.5px solid var(--gold);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 238, 196, 0.16);
+  transform-origin: center center;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.cap-loupe.hidden {
+  display: none !important;
+}
+
+.cap-loupe-card {
+  width: 104px;
+  height: 170px;
   border-radius: 6px;
-  padding: 3px 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(206, 174, 110, 0.45);
+  overflow: hidden;
+  background: #141210;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
 }
 
-.cap-group.touch-expanded .hf-card {
-  margin-left: -4px !important;
+.cap-loupe-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.cap-group.dense.touch-expanded .hf-card {
-  margin-left: -12px !important;
+.cap-loupe-label {
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--gold-soft);
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.captured-area .hf-card.loupe-target {
+  box-shadow: 0 0 0 2px var(--gold-soft), 0 4px 12px rgba(0, 0, 0, 0.65);
+  filter: brightness(1.16);
+  z-index: 25;
+}
+
+/* On touch-only devices, disable sticky :hover magnification inside captured piles (use long-press drag magnifier instead) */
+@media (hover: none) and (pointer: coarse) {
+  .player-captured .cap-group:hover,
+  .opponent-captured .cap-group:hover,
+  .settlement-captured .cap-group:hover {
+    background: transparent;
+  }
+
+  .player-captured .cap-group:hover .hf-card,
+  .opponent-captured .cap-group:hover .hf-card,
+  .settlement-captured .cap-group:hover .hf-card,
+  .player-captured .cap-group.dense:hover .hf-card,
+  .opponent-captured .cap-group.dense:hover .hf-card,
+  .settlement-captured .cap-group.dense:hover .hf-card {
+    margin-left: var(--cap-overlap, -16px);
+  }
+
+  .player-captured .cap-group .hf-card:hover,
+  .opponent-captured .cap-group .hf-card:hover,
+  .settlement-captured .cap-group .hf-card:hover {
+    transform: none;
+    box-shadow: -1px 2px 6px rgba(0, 0, 0, 0.52);
+  }
+
+  .game-table[data-mode="hanaawase"] .opponent-captured .cap-group:hover .hf-card {
+    margin-left: 0 !important;
+  }
 }
 
 /* Short-height landscape phones (Android typical 740x360 ~ 930x430) */
