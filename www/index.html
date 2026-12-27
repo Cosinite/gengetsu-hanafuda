@@ -406,6 +406,17 @@
 
         <div class="pref-row">
           <div class="toggle-text">
+            <strong>牌面风格</strong>
+            <span>经典高清矢量，或切换为 1902 年明治京都赤田古版（自带红/黑边与和纸牌背）</span>
+          </div>
+          <div class="segmented" id="card-face-selector">
+            <button type="button" data-cardface="classic" class="selected">经典矢量</button>
+            <button type="button" data-cardface="bnf1902">1902 古版</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
             <strong>花札牌色（赤裏 / 黒裏）</strong>
             <span>传统花札分红背与黑背两副牌，可每局红黑交替或固定单色</span>
           </div>
@@ -425,6 +436,17 @@
             <input id="input-custom-back" type="file" accept="image/*" class="hidden" />
             <button id="btn-import-back" class="btn-ghost btn-sm" type="button">导入牌背</button>
             <button id="btn-clear-back" class="btn-ghost btn-sm hidden" type="button">恢复默认</button>
+          </div>
+        </div>
+
+        <div class="pref-row">
+          <div class="toggle-text">
+            <strong>牌面随机倒置（实物手感）</strong>
+            <span>发牌时手牌与场札随机旋转 180°（模拟真实洗牌），收进得札区后自动正放</span>
+          </div>
+          <div class="segmented" id="random-flip-selector">
+            <button type="button" data-randflip="off" class="selected">关闭</button>
+            <button type="button" data-randflip="on">开启</button>
           </div>
         </div>
 
@@ -696,6 +718,9 @@
           </p>
           <p class="about-text">
             <strong>牌面矢量素材出处：</strong>基于 Wikimedia Commons 开源花札矢量图（<code>Category:SVG Hanafuda</code>，原作者 Louie Mantia 等，采用 <strong>CC BY-SA 4.0</strong> 协议）进行配色与红/黑牌背适配。
+          </p>
+          <p class="about-text">
+            <strong>1902 明治古版牌面出处：</strong>京都赤田製古版花札，<code>Source gallica.bnf.fr / Bibliothèque nationale de France</code>（馆藏编号 <code>ark:/12148/btv1b105093472</code>，非商业免费使用）。
           </p>
           <p class="about-text about-thanks">
             感谢每一位游玩、测试并提出宝贵建议的花札同好！祝君手气长虹，五光常伴。
