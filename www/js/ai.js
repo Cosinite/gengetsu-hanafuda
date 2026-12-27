@@ -34,17 +34,33 @@
     return k;
   }
 
-  function evaluateOppThreat(oppCap, mode, opts) {
+  function isDrinkingActive(ownCap, oppCaps, opts) {
+    if (opts && opts.koikoiHanamiTsukimi === false) return false;
+    if (opts && opts.koikoiAmeNagare) {
+      if (ownCap && hasId(ownCap, '11_hikari')) return false;
+      if (oppCaps) {
+        for (let i = 0; i < oppCaps.length; i++) {
+          if (hasId(oppCaps[i], '11_hikari')) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function evaluateOppThreat(oppCap, ownCap, mode, opts) {
     if (mode !== 'koikoi') return 0;
-    const drinking = opts.koikoiHanamiTsukimi !== false;
-    const rainBreaksDrink = Boolean(opts.koikoiAmeNagare);
+    const own = ownCap || [];
+    const drinking = isDrinkingActive(own, [oppCap], opts);
     let threat = 0;
 
     const oppHikari = countType(oppCap, 'hikari');
     const oppHasRain = hasId(oppCap, '11_hikari');
     const oppDryHikari = oppHikari - (oppHasRain ? 1 : 0);
-    if (oppDryHikari >= 2 || (opts.koikoiAmeSanko && oppHikari >= 2)) threat += 2;
-    if (oppHikari >= 3) threat += 2;
+    const ownDryHikari = countType(own, 'hikari') - (hasId(own, '11_hikari') ? 1 : 0);
+    const dryHikariLeft = 4 - oppDryHikari - ownDryHikari;
+    const allHikariLeft = 5 - oppHikari - countType(own, 'hikari');
+    if ((oppDryHikari >= 2 && dryHikariLeft >= 1) || (opts.koikoiAmeSanko && oppHikari >= 2 && allHikariLeft >= 1)) threat += 2;
+    if (oppHikari >= 3 && allHikariLeft >= 1) threat += 2;
 
     const oppKasu = effectiveKasuCount(oppCap, opts);
     if (oppKasu >= 9) threat += 2;
@@ -58,23 +74,27 @@
     if (oppTane >= 4) threat += 2;
     else if (oppTane >= 3) threat += 1;
 
-    if (countTag(oppCap, 'akatan') === 2) threat += 2;
-    if (countTag(oppCap, 'aotan') === 2) threat += 2;
+    if (countTag(oppCap, 'akatan') === 2 && countTag(own, 'akatan') === 0) threat += 2;
+    if (countTag(oppCap, 'aotan') === 2 && countTag(own, 'aotan') === 0) threat += 2;
     const oppISC = (hasId(oppCap, '7_tane') ? 1 : 0)
       + (hasId(oppCap, '10_tane') ? 1 : 0)
       + (hasId(oppCap, '6_tane') ? 1 : 0);
-    if (oppISC === 2) threat += 2;
+    const ownISC = (hasId(own, '7_tane') ? 1 : 0)
+      + (hasId(own, '10_tane') ? 1 : 0)
+      + (hasId(own, '6_tane') ? 1 : 0);
+    if (oppISC === 2 && ownISC === 0) threat += 2;
 
-    if (drinking && !(rainBreaksDrink && oppHasRain)) {
-      if (hasId(oppCap, '9_tane')) threat += 2;
-      else if (hasId(oppCap, '3_hikari') || hasId(oppCap, '8_hikari')) threat += 1;
+    if (drinking) {
+      const ownHasBothDrinkPartners = hasId(own, '3_hikari') && hasId(own, '8_hikari');
+      if (hasId(oppCap, '9_tane') && !ownHasBothDrinkPartners) threat += 2;
+      else if ((hasId(oppCap, '3_hikari') || hasId(oppCap, '8_hikari')) && !hasId(own, '9_tane')) threat += 1;
     }
     return threat;
   }
 
   function cardStrategicValue(card, ownCaptured, oppCapturedAll, mode, ruleOpts) {
     const opts = ruleOpts || {};
-    const drinkingActive = mode === 'koikoi' ? (opts.koikoiHanamiTsukimi !== false) : true;
+    const drinkingActive = mode === 'koikoi' ? isDrinkingActive(ownCaptured, oppCapturedAll, opts) : true;
     let val = mode === 'hanaawase' ? card.hanaPts : 0;
 
     if (mode === 'koikoi') {
@@ -244,20 +264,29 @@
 
       if (matches.length === 0) {
         // Smart safe discard (打安牌): prefer dead months & low-value cards
-        const valPenalty = cardStrategicValue(card, ownCaptured, oppCapturedAll, mode, ruleOpts);
         const seen = countSeenInMonth(card.month, hand, field, ownCaptured, oppCapturedAll);
         const sameInHand = hand.filter(function (h) { return h.month === card.month; }).length;
+        const valPenalty = cardStrategicValue(card, ownCaptured, oppCapturedAll, mode, ruleOpts);
 
-        let safetyBonus = 0;
-        if (seen >= 4) safetyBonus += 42;        // 100% dead month!
-        else if (seen === 3) safetyBonus += 26;  // Only 1 card unseen
-        else if (seen === 2) safetyBonus += 10;
-        else safetyBonus -= 10;                  // Fresh live month — risky!
+        let score;
+        if (seen >= 4 && sameInHand === 1) {
+          // All other 3 cards of this month are already captured (Mushi/Roppyakken): 100% uncapturable safe discard!
+          score = 55;
+        } else if (seen >= 4 && sameInHand >= 2) {
+          // Koi-Koi dead-month self-pair (2 captured + 2 in our hand): 100% safe discard & guaranteed self-capture next turn!
+          // Small -0.05*valPenalty tiebreaker discards the smaller card of the pair first.
+          score = 50 - valPenalty * 0.05;
+        } else {
+          let safetyBonus = 0;
+          if (seen === 3) safetyBonus += 26;       // Only 1 card unseen
+          else if (seen === 2) safetyBonus += 10;
+          else safetyBonus -= 10;                  // Fresh live month — risky!
 
-        // Avoid feeding opponent pairs when holding 2 of a live month
-        if (sameInHand >= 2 && seen < 4) safetyBonus -= 14;
+          // Avoid feeding opponent pairs when holding 2 of a live month
+          if (sameInHand >= 2 && seen < 4) safetyBonus -= 14;
+          score = -valPenalty * 1.15 + safetyBonus;
+        }
 
-        const score = -valPenalty * 1.15 + safetyBonus;
         if (score > bestScore) {
           bestScore = score;
           bestChoice = { card: card, targetFieldCard: null };
@@ -312,7 +341,7 @@
     const opts = ruleOpts || {};
     if (aiHandCount <= 0) return false;
 
-    const oppThreat = evaluateOppThreat(oppCaptured || [], 'koikoi', opts);
+    const oppThreat = evaluateOppThreat(oppCaptured || [], ownCaptured || [], 'koikoi', opts);
 
     // Check if AI ALREADY has a guaranteed scoring capture lined up in hand vs current field!
     let hasGuaranteedUpgrade = false;
@@ -362,18 +391,30 @@
       return hasGuaranteedUpgrade || (oppThreat <= 2 && aiHandCount >= 2);
     }
 
-    // Count how many near-complete yaku AI has ready to explode
+    // Count how many LIVE (unblocked) near-complete yaku AI has ready to explode
     let nearUpgrades = 0;
     if (ownCaptured) {
+      const opp = oppCaptured || [];
       const ownK = effectiveKasuCount(ownCaptured, opts);
       if (ownK >= 9) nearUpgrades++;
       if (countType(ownCaptured, 'tanzaku') >= 4) nearUpgrades++;
       if (countType(ownCaptured, 'tane') >= 4) nearUpgrades++;
-      if (countType(ownCaptured, 'hikari') - (hasId(ownCaptured, '11_hikari') ? 1 : 0) >= 2) nearUpgrades++;
-      if (countTag(ownCaptured, 'akatan') === 2 || countTag(ownCaptured, 'aotan') === 2) nearUpgrades++;
+
+      const ownDryH = countType(ownCaptured, 'hikari') - (hasId(ownCaptured, '11_hikari') ? 1 : 0);
+      const oppDryH = countType(opp, 'hikari') - (hasId(opp, '11_hikari') ? 1 : 0);
+      if (ownDryH >= 2 && (4 - ownDryH - oppDryH) >= 1) nearUpgrades++;
+
+      if (countTag(ownCaptured, 'akatan') === 2 && countTag(opp, 'akatan') === 0) nearUpgrades++;
+      if (countTag(ownCaptured, 'aotan') === 2 && countTag(opp, 'aotan') === 0) nearUpgrades++;
       const isc = (hasId(ownCaptured, '7_tane') ? 1 : 0) + (hasId(ownCaptured, '10_tane') ? 1 : 0) + (hasId(ownCaptured, '6_tane') ? 1 : 0);
-      if (isc === 2) nearUpgrades++;
-      if (opts.koikoiHanamiTsukimi !== false && hasId(ownCaptured, '9_tane')) nearUpgrades++;
+      const oppIsc = (hasId(opp, '7_tane') ? 1 : 0) + (hasId(opp, '10_tane') ? 1 : 0) + (hasId(opp, '6_tane') ? 1 : 0);
+      if (isc === 2 && oppIsc === 0) nearUpgrades++;
+
+      if (isDrinkingActive(ownCaptured, [opp], opts) && hasId(ownCaptured, '9_tane')) {
+        const canDrinkSakura = !hasId(ownCaptured, '3_hikari') && !hasId(opp, '3_hikari');
+        const canDrinkTsuki = !hasId(ownCaptured, '8_hikari') && !hasId(opp, '8_hikari');
+        if (canDrinkSakura || canDrinkTsuki) nearUpgrades++;
+      }
     }
 
     // 1. Opponent called Koi-Koi -> cash in the ×2 counter-kill almost always!

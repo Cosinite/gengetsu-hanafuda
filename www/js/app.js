@@ -1909,7 +1909,7 @@
           pushHostSync();
           return;
         } else {
-          const opp = state.players[0];
+          const opp = state.players.find(function (p) { return p.id !== pid; }) || state.players[0];
           const wantsKoiKoi = AI.decideKoiKoi(
             yaku.totalBase,
             player.hand.length,
@@ -4535,7 +4535,7 @@
 
         const cardObj = cid ? Cards.DECK_DATA.find(function (c) { return c.id === cid; }) : null;
         if (cardObj) {
-          let extra = CAT_CN[cardObj.category] || '';
+          let extra = CAT_CN[cardObj.type] || '';
           if (state.mode === 'roppyakken') {
             extra += ' · ' + Rules.getRoppyakkenCardPts(cardObj) + '点';
           } else if (state.mode === 'hanaawase' || state.mode === 'mushi') {
